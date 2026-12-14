@@ -15,6 +15,63 @@
   window.__PA_LANG_DONE = true;
 })();
 
+// - Tombol layar PlayAll: dikirim langsung ke game.
+//   RPG Maker MV/MZ: langsung ke Input._currentState (paling andal).
+//   Game HTML lain: KeyboardEvent buatan dengan keyCode/which yang benar.
+//   Tekanan sangat singkat ditahan minimal 80 ms supaya tidak "hilang" di antara frame.
+window.PlayAllKey = window.PlayAllKey || (function () {
+  var downAt = {};
+  var MIN_HOLD = 80;
+
+  function rpgmName(keyCode) {
+    try {
+      if (typeof Input !== 'undefined' && Input.keyMapper && Input._currentState) return Input.keyMapper[keyCode] || null;
+    } catch (e) {}
+    return null;
+  }
+
+  function domEvent(type, keyCode, key, code) {
+    var ev;
+    try {
+      ev = new KeyboardEvent(type, { key: key, code: code, bubbles: true, cancelable: true, shiftKey: keyCode === 16 });
+    } catch (e) {
+      ev = document.createEvent('Event');
+      ev.initEvent(type, true, true);
+      ev.key = key;
+      ev.code = code;
+    }
+    try {
+      Object.defineProperty(ev, 'keyCode', { get: function () { return keyCode; } });
+      Object.defineProperty(ev, 'which', { get: function () { return keyCode; } });
+      Object.defineProperty(ev, 'charCode', { get: function () { return 0; } });
+    } catch (e) {}
+    var target = document.activeElement || document.body || document;
+    target.dispatchEvent(ev);
+  }
+
+  function apply(keyCode, key, code, down) {
+    var name = rpgmName(keyCode);
+    if (name) {
+      Input._currentState[name] = down;
+    } else {
+      domEvent(down ? 'keydown' : 'keyup', keyCode, key, code);
+    }
+  }
+
+  return function (keyCode, key, code, down) {
+    var now = Date.now();
+    if (down) {
+      downAt[keyCode] = now;
+      apply(keyCode, key, code, true);
+    } else {
+      var held = now - (downAt[keyCode] || 0);
+      if (held >= MIN_HOLD) apply(keyCode, key, code, false);
+      else setTimeout(function () { apply(keyCode, key, code, false); }, MIN_HOLD - held);
+    }
+    return 'ok';
+  };
+})();
+
 window.PlayAllPatch = window.PlayAllPatch || (function () {
   var mode = window.__PA_MODE || 'fit';
   var done = { css: false, audio: false, video: false, touch: false, unlock: false, size: false };

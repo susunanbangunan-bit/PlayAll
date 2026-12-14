@@ -435,6 +435,20 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun chooseWindowsControls(game: Game) {
+        val options = WindowsCores.CONTROL_OPTIONS
+        val current = options.indexOfFirst { it.first == WindowsCores.controlsFor(this, game) }.coerceAtLeast(0)
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Tombol layar untuk ${game.name}")
+            .setSingleChoiceItems(options.map { it.second }.toTypedArray(), current) { dialog, which ->
+                WindowsCores.setControls(this, game, options[which].first)
+                dialog.dismiss()
+                Toast.makeText(this, "Dipakai saat game dibuka berikutnya", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Batal", null)
+            .show()
+    }
+
     private fun launchWindows(game: Game) {
         val core = WindowsCores.impl ?: return
         val exe = WindowsCores.exeFor(this, game)
@@ -442,7 +456,7 @@ class MainActivity : AppCompatActivity() {
             info("File .exe tidak ditemukan", "PlayAll tidak menemukan file .exe untuk ${game.name}. Hapus game ini dari daftar lalu pilih ulang file .exe-nya.")
             return
         }
-        val message = core.launch(this, exe)
+        val message = core.launch(this, exe, WindowsCores.controlsFor(this, game))
         if (message != null) info("Siapkan core Windows", message)
     }
 
@@ -450,11 +464,21 @@ class MainActivity : AppCompatActivity() {
         MaterialAlertDialogBuilder(this)
             .setTitle(game.name)
             .setItems(
-                arrayOf("Ganti nama", "Ganti gambar game", "Pakai gambar otomatis", "Hapus game", "Jalankan versi Windows (.exe)")
-                    .let { if (WindowsCores.available && game.engine.isNative) it else it.copyOfRange(0, 4) }
+                arrayOf(
+                    "Ganti nama", "Ganti gambar game", "Pakai gambar otomatis", "Hapus game",
+                    "🎮 Tombol layar (Windows): " + (WindowsCores.CONTROL_OPTIONS.firstOrNull { it.first == WindowsCores.controlsFor(this, game) }?.second ?: "-"),
+                    "Jalankan versi Windows (.exe)",
+                ).let {
+                    when {
+                        !WindowsCores.available -> it.copyOfRange(0, 4)
+                        game.engine.isNative -> it
+                        else -> it.copyOfRange(0, 5)
+                    }
+                }
             ) { _, which ->
                 when (which) {
-                    4 -> launchWindows(game)
+                    4 -> chooseWindowsControls(game)
+                    5 -> launchWindows(game)
                     0 -> renameGame(game)
                     1 -> {
                         pendingCoverId = game.id

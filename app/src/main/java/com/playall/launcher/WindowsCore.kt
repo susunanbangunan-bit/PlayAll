@@ -10,8 +10,11 @@ import java.io.File
  * Di build "Lite", core ini tidak ada dan [WindowsCores.impl] bernilai null.
  */
 interface WindowsCore {
-    /** Jalankan file .exe. Mengembalikan pesan kalau belum bisa (misalnya perlu setup dulu), atau null kalau berhasil. */
-    fun launch(activity: Activity, exe: File): String?
+    /**
+     * Jalankan file .exe. [controls] = tombol layar: "wasd", "arrows", "gamepad", atau "none".
+     * Mengembalikan pesan kalau belum bisa (misalnya perlu setup dulu), atau null kalau berhasil.
+     */
+    fun launch(activity: Activity, exe: File, controls: String): String?
 
     /** Buka pengaturan Winlator (container, driver GPU, Box64, dll). */
     fun openSettings(activity: Activity)
@@ -41,6 +44,26 @@ object WindowsCores {
             .filter { it.isFile && it.extension.equals("exe", true) }
             .filter { f -> NOT_GAME.none { f.name.lowercase().contains(it) } }
         return candidates.maxByOrNull { it.length() }
+    }
+
+    val CONTROL_OPTIONS = listOf(
+        "wasd" to "Keyboard WASD + mouse (game PC umum)",
+        "arrows" to "Panah + Z/X/Esc (RPG Maker, Ren'Py, game RPG)",
+        "gamepad" to "Gamepad Xbox (game yang mendukung controller)",
+        "none" to "Tanpa tombol layar (sentuh = mouse)",
+    )
+
+    fun controlsFor(ctx: Context, game: Game): String {
+        val saved = ctx.getSharedPreferences("game_${game.id}", Context.MODE_PRIVATE).getString("win_controls", null)
+        if (saved != null) return saved
+        return when (game.engine) {
+            Engine.RPGM_2K, Engine.RPGM_XP, Engine.RPGM_VX, Engine.RPGM_VXACE, Engine.RPGM_MV, Engine.RPGM_MZ, Engine.RENPY -> "arrows"
+            else -> "wasd"
+        }
+    }
+
+    fun setControls(ctx: Context, game: Game, value: String) {
+        ctx.getSharedPreferences("game_${game.id}", Context.MODE_PRIVATE).edit().putString("win_controls", value).apply()
     }
 
     fun exeFor(ctx: Context, game: Game): File? {

@@ -226,12 +226,58 @@ class GameActivity : AppCompatActivity() {
 
     // ---------------- Tombol keyboard ke game ----------------
 
+    /**
+     * Tombol layar -> game. Dikirim lewat JavaScript (PlayAllKey di patch.js), karena WebView
+     * tidak selalu meneruskan tombol huruf (Z, X, W, A, S, D, dll) dari KeyEvent buatan ke game.
+     * Kalau patch.js belum siap, dipakai cara lama (KeyEvent Android).
+     */
     private fun sendKey(code: Int, down: Boolean) {
+        val js = jsKeyOf(code)
+        if (js == null) {
+            sendNativeKey(code, down)
+            return
+        }
+        val (keyCode, key, keyName) = js
+        val safeKey = key.replace("\\", "\\\\").replace("'", "\\'")
+        webView.evaluateJavascript(
+            "window.PlayAllKey ? PlayAllKey($keyCode, '$safeKey', '$keyName', $down) : 'missing'"
+        ) { result ->
+            if (result != null && result.contains("missing")) sendNativeKey(code, down)
+        }
+    }
+
+    private fun sendNativeKey(code: Int, down: Boolean) {
         val now = SystemClock.uptimeMillis()
         val action = if (down) KeyEvent.ACTION_DOWN else KeyEvent.ACTION_UP
         val meta = if (code == KeyEvent.KEYCODE_SHIFT_LEFT && down) KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON else 0
         if (!webView.hasFocus()) webView.requestFocus()
         webView.dispatchKeyEvent(KeyEvent(now, now, action, code, 0, meta))
+    }
+
+    /** Kode tombol Android -> (keyCode DOM, key, code). */
+    private fun jsKeyOf(code: Int): Triple<Int, String, String>? = when (code) {
+        in KeyEvent.KEYCODE_A..KeyEvent.KEYCODE_Z -> {
+            val ch = 'a' + (code - KeyEvent.KEYCODE_A)
+            Triple(65 + (code - KeyEvent.KEYCODE_A), ch.toString(), "Key" + ch.uppercaseChar())
+        }
+        in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9 -> {
+            val n = code - KeyEvent.KEYCODE_0
+            Triple(48 + n, n.toString(), "Digit$n")
+        }
+        KeyEvent.KEYCODE_ENTER -> Triple(13, "Enter", "Enter")
+        KeyEvent.KEYCODE_SPACE -> Triple(32, " ", "Space")
+        KeyEvent.KEYCODE_ESCAPE -> Triple(27, "Escape", "Escape")
+        KeyEvent.KEYCODE_SHIFT_LEFT -> Triple(16, "Shift", "ShiftLeft")
+        KeyEvent.KEYCODE_CTRL_LEFT -> Triple(17, "Control", "ControlLeft")
+        KeyEvent.KEYCODE_ALT_LEFT -> Triple(18, "Alt", "AltLeft")
+        KeyEvent.KEYCODE_TAB -> Triple(9, "Tab", "Tab")
+        KeyEvent.KEYCODE_DPAD_UP -> Triple(38, "ArrowUp", "ArrowUp")
+        KeyEvent.KEYCODE_DPAD_DOWN -> Triple(40, "ArrowDown", "ArrowDown")
+        KeyEvent.KEYCODE_DPAD_LEFT -> Triple(37, "ArrowLeft", "ArrowLeft")
+        KeyEvent.KEYCODE_DPAD_RIGHT -> Triple(39, "ArrowRight", "ArrowRight")
+        KeyEvent.KEYCODE_F5 -> Triple(116, "F5", "F5")
+        KeyEvent.KEYCODE_F9 -> Triple(120, "F9", "F9")
+        else -> null
     }
 
     // ---------------- Menu utama ----------------
