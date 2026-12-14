@@ -8,7 +8,7 @@ android {
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "com.playall.launcher"
+        applicationId = "com.playall.lite"
         minSdk = 26
         targetSdk = 34
         versionCode = 4

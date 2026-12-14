@@ -119,22 +119,28 @@ class GameAdapter(
         val g = items[position]
         holder.boundId = g.id
         holder.title.text = g.name
-        holder.badge.text = if (g.engine.supported) g.engine.label else "${g.engine.label} • belum didukung"
+        val playable = g.engine.isNative || WindowsCores.available
+        holder.badge.text = when {
+            g.engine.isNative || g.engine == Engine.WINDOWS -> g.engine.label
+            playable -> "${g.engine.label} • via Windows"
+            else -> "${g.engine.label} • belum didukung"
+        }
         holder.badge.background = GradientDrawable().apply {
             cornerRadius = 6 * holder.badge.resources.displayMetrics.density
-            setColor(if (g.engine.supported) 0xAA000000.toInt() else 0xCC8A4B12.toInt())
+            setColor(if (playable) 0xAA000000.toInt() else 0xCC8A4B12.toInt())
         }
         holder.placeholder.text = "🎮"
         holder.placeholder.background = GradientDrawable(
             GradientDrawable.Orientation.TL_BR,
             intArrayOf(colorFor(g.engine), 0xFF15151F.toInt()),
         )
-        holder.card.alpha = if (g.engine.supported) 1f else 0.7f
+        holder.card.alpha = if (playable) 1f else 0.7f
         holder.card.setOnClickListener { pressAnim(it) { onClick(g) } }
         holder.card.setOnLongClickListener { onLongClick(g); true }
 
         val cached = CoverFinder.cached(g.id)
         if (cached != null) {
+            holder.image.scaleType = if (cached.width < 160) ImageView.ScaleType.FIT_CENTER else ImageView.ScaleType.CENTER_CROP
             holder.image.setImageBitmap(cached)
             holder.image.visibility = View.VISIBLE
             return
@@ -145,6 +151,7 @@ class GameAdapter(
             val bmp = CoverFinder.load(context, g, 480)
             main.post {
                 if (holder.boundId == g.id && bmp != null) {
+                    holder.image.scaleType = if (bmp.width < 160) ImageView.ScaleType.FIT_CENTER else ImageView.ScaleType.CENTER_CROP
                     holder.image.setImageBitmap(bmp)
                     holder.image.alpha = 0f
                     holder.image.visibility = View.VISIBLE
@@ -166,6 +173,7 @@ class GameAdapter(
         Engine.RENPY -> 0xFFB23A6B.toInt()
         Engine.GODOT -> 0xFF2F6DB5.toInt()
         Engine.UNITY -> 0xFF444444.toInt()
+        Engine.WINDOWS -> 0xFF0E5FA8.toInt()
         else -> 0xFF6B4E2E.toInt()
     }
 }

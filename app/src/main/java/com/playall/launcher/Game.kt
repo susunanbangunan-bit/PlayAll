@@ -6,6 +6,7 @@ enum class Engine(val label: String, val supported: Boolean, val roadmap: String
     RPGM_MZ("RPG Maker MZ", true, "Sudah didukung."),
     RPGM_MV("RPG Maker MV", true, "Sudah didukung."),
     HTML("HTML5", true, "Sudah didukung."),
+    WINDOWS("Windows (PC)", true, "Dijalankan lewat core Windows (Wine + Box64)."),
     RPGM_2K("RPG Maker 2000/2003", false, "Fase 2: pakai core EasyRPG Player."),
     RPGM_XP("RPG Maker XP", false, "Fase 3: pakai core mkxp-z."),
     RPGM_VX("RPG Maker VX", false, "Fase 3: pakai core mkxp-z."),
@@ -16,6 +17,9 @@ enum class Engine(val label: String, val supported: Boolean, val roadmap: String
     UNKNOWN("Tidak dikenal", false, "Engine game ini belum bisa dikenali.");
 
     val hasCheats: Boolean get() = this == RPGM_MV || this == RPGM_MZ
+
+    /** Dijalankan langsung oleh PlayAll (WebView), bukan lewat core Windows. */
+    val isNative: Boolean get() = this == RPGM_MV || this == RPGM_MZ || this == HTML
 }
 
 data class Game(
@@ -28,6 +32,8 @@ data class Game(
     val baseDir: String,
     /** false = game dibaca langsung dari folder aslinya (tidak disalin, tidak pernah dihapus). */
     val copied: Boolean = true,
+    /** File .exe game (dipakai untuk menjalankan lewat core Windows). */
+    val exe: String = "",
 ) {
     /** Tiap game punya domain sendiri, jadi save (localStorage) tidak saling tabrakan. */
     val host: String get() = "g$id.appassets.androidplatform.net"
@@ -40,6 +46,7 @@ data class Game(
         .put("dir", dir)
         .put("baseDir", baseDir)
         .put("copied", copied)
+        .put("exe", exe)
 
     companion object {
         fun fromJson(o: JSONObject): Game = Game(
@@ -49,6 +56,7 @@ data class Game(
             dir = o.getString("dir"),
             baseDir = o.optString("baseDir", o.getString("dir")),
             copied = o.optBoolean("copied", true),
+            exe = o.optString("exe", ""),
         )
     }
 }

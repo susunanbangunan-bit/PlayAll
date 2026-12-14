@@ -70,7 +70,7 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        header.addView(ImageView(this).apply { setImageResource(R.drawable.ic_launcher) }, LinearLayout.LayoutParams(dp(36), dp(36)))
+        header.addView(ImageView(this).apply { setImageResource(R.drawable.playall_logo) }, LinearLayout.LayoutParams(dp(36), dp(36)))
         header.addView(TextView(this).apply {
             text = "PlayAll"
             textSize = 26f
@@ -89,7 +89,8 @@ class MainActivity : AppCompatActivity() {
         content.addView(View(this), LinearLayout.LayoutParams(1, dp(12)))
 
         emptyText = TextView(this).apply {
-            text = "Belum ada game.\n\nTekan \"Pilih game (.exe)\" lalu pilih file .exe di folder game.\nGame langsung jalan dari foldernya, tanpa disalin.\n\nSudah bisa dimainkan:\nRPG Maker MV, RPG Maker MZ, dan game HTML5."
+            text = "Belum ada game.\n\nTekan \"Pilih game (.exe)\" lalu pilih file .exe di folder game.\nGame langsung jalan dari foldernya, tanpa disalin.\n\nSudah bisa dimainkan:\nRPG Maker MV, RPG Maker MZ, dan game HTML5." +
+                if (WindowsCores.available) "\nGame PC (.exe) lain dijalankan lewat core Windows." else ""
             textSize = 15f
             gravity = Gravity.CENTER
             setTextColor(0xFFD0D0E0.toInt())
@@ -147,15 +148,17 @@ class MainActivity : AppCompatActivity() {
 
     private fun showSettings() {
         val boot = Wallpaper.bootAnimationEnabled(this)
-        val items = arrayOf(
+        val items = mutableListOf(
             "🖼️ Wallpaper: pilih gambar dari galeri",
             "🎨 Wallpaper: warna bawaan",
             if (boot) "✨ Animasi pembuka: NYALA (matikan)" else "✨ Animasi pembuka: MATI (nyalakan)",
         )
+        if (WindowsCores.available) items += "🪟 Pengaturan Windows (container, driver GPU, Box64)"
         MaterialAlertDialogBuilder(this)
             .setTitle("Pengaturan")
-            .setItems(items) { _, which ->
+            .setItems(items.toTypedArray()) { _, which ->
                 when (which) {
+                    3 -> WindowsCores.impl?.openSettings(this)
                     0 -> pickWallpaper.launch("image/*")
                     1 -> pickPresetWallpaper()
                     2 -> {
@@ -257,6 +260,7 @@ class MainActivity : AppCompatActivity() {
                         openGame(foundGame)
                     }
                     foundAnalysis != null -> handlePackedExe(file, foundAnalysis)
+                    file.extension.equals("exe", true) && WindowsCores.available -> addWindowsGame(file, Engine.WINDOWS)
                     else -> showUnknown(folder)
                 }
             }
@@ -276,6 +280,7 @@ class MainActivity : AppCompatActivity() {
             dir = root.absolutePath,
             baseDir = baseDir,
             copied = copied,
+            exe = if (exe.extension.equals("exe", true)) exe.absolutePath else "",
         )
         GameLibrary.add(this, game)
         return game
@@ -300,20 +305,34 @@ class MainActivity : AppCompatActivity() {
                     .setNegativeButton("Batal", null)
                     .show()
             }
-            ExeUnpacker.Kind.GODOT_PCK -> {
-                val folder = exe.parentFile ?: return
-                val game = Game(
-                    id = System.currentTimeMillis().toString(36),
-                    name = niceName(exe, folder),
-                    engine = Engine.GODOT,
-                    dir = folder.absolutePath,
-                    baseDir = folder.absolutePath,
-                    copied = false,
-                )
-                GameLibrary.add(this, game)
-                refresh()
-                openGame(game)
+            ExeUnpacker.Kind.GODOT_PCK -> addWindowsGame(exe, Engine.GODOT)
+            else -> if (WindowsCores.available) {
+                addWindowsGame(exe, Engine.WINDOWS)
+            } else {
+                explainPacked(exe, analysis)
             }
+        }
+    }
+
+    /** Game .exe biasa: dijalankan lewat core Windows. */
+    private fun addWindowsGame(exe: File, engine: Engine) {
+        val folder = exe.parentFile ?: return
+        val game = Game(
+            id = System.currentTimeMillis().toString(36),
+            name = niceName(exe, folder),
+            engine = engine,
+            dir = folder.absolutePath,
+            baseDir = folder.absolutePath,
+            copied = false,
+            exe = exe.absolutePath,
+        )
+        GameLibrary.add(this, game)
+        refresh()
+        openGame(game)
+    }
+
+    private fun explainPacked(exe: File, analysis: ExeUnpacker.Analysis) {
+        when (analysis.kind) {
             ExeUnpacker.Kind.ENIGMA -> info(
                 "Dibungkus Enigma Virtual Box",
                 "Game ini dibungkus pakai Enigma Virtual Box. Format ini belum bisa dibongkar oleh PlayAll (direncanakan menyusul).",
@@ -326,7 +345,7 @@ class MainActivity : AppCompatActivity() {
                 "Arsip RAR di dalam .exe",
                 "Game ini dibungkus sebagai RAR self-extract. Format ini belum bisa dibongkar oleh PlayAll. Coba buka ${exe.name} pakai aplikasi ZArchiver lalu ekstrak.",
             )
-            ExeUnpacker.Kind.NONE -> showUnknown(exe.parentFile ?: exe)
+            else -> showUnknown(exe.parentFile ?: exe)
         }
     }
 
@@ -363,7 +382,20 @@ class MainActivity : AppCompatActivity() {
                     throw e
                 }
                 detectAndAdd(dest, exe, dest.absolutePath, maxDepth = 5, copied = copied)
-                    ?: throw IllegalStateException("Sudah dibongkar ke ${dest.name}, tapi engine game-nya tetap tidak dikenali.")
+                    ?: if (WindowsCores.available) {
+                        dest.deleteRecursively()
+                        Game(
+                            id = System.currentTimeMillis().toString(36),
+                            name = niceName(exe, exe.parentFile ?: exe),
+                            engine = Engine.WINDOWS,
+                            dir = exe.parentFile!!.absolutePath,
+                            baseDir = exe.parentFile!!.absolutePath,
+                            copied = false,
+                            exe = exe.absolutePath,
+                        ).also { GameLibrary.add(this, it) }
+                    } else {
+                        throw IllegalStateException("Sudah dibongkar ke ${dest.name}, tapi engine game-nya tetap tidak dikenali.")
+                    }
             }
             runOnUiThread {
                 dialog.dismiss()
@@ -391,22 +423,38 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openGame(game: Game) {
-        if (game.engine.supported) {
-            startActivity(Intent(this, GameActivity::class.java).putExtra(GameActivity.EXTRA_ID, game.id))
-        } else {
-            MaterialAlertDialogBuilder(this)
+        when {
+            game.engine.isNative ->
+                startActivity(Intent(this, GameActivity::class.java).putExtra(GameActivity.EXTRA_ID, game.id))
+            WindowsCores.available -> launchWindows(game)
+            else -> MaterialAlertDialogBuilder(this)
                 .setTitle("${game.engine.label} belum didukung")
-                .setMessage("Game ini sudah tersimpan dan akan bisa dimainkan setelah core-nya ditambahkan.\n\n${game.engine.roadmap}")
+                .setMessage("Game ini butuh core Windows, yang hanya ada di PlayAll versi lengkap (bukan Lite).\n\n${game.engine.roadmap}")
                 .setPositiveButton("OK", null)
                 .show()
         }
     }
 
+    private fun launchWindows(game: Game) {
+        val core = WindowsCores.impl ?: return
+        val exe = WindowsCores.exeFor(this, game)
+        if (exe == null) {
+            info("File .exe tidak ditemukan", "PlayAll tidak menemukan file .exe untuk ${game.name}. Hapus game ini dari daftar lalu pilih ulang file .exe-nya.")
+            return
+        }
+        val message = core.launch(this, exe)
+        if (message != null) info("Siapkan core Windows", message)
+    }
+
     private fun showGameOptions(game: Game) {
         MaterialAlertDialogBuilder(this)
             .setTitle(game.name)
-            .setItems(arrayOf("Ganti nama", "Ganti gambar game", "Pakai gambar otomatis", "Hapus game")) { _, which ->
+            .setItems(
+                arrayOf("Ganti nama", "Ganti gambar game", "Pakai gambar otomatis", "Hapus game", "Jalankan versi Windows (.exe)")
+                    .let { if (WindowsCores.available && game.engine.isNative) it else it.copyOfRange(0, 4) }
+            ) { _, which ->
                 when (which) {
+                    4 -> launchWindows(game)
                     0 -> renameGame(game)
                     1 -> {
                         pendingCoverId = game.id

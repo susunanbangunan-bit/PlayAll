@@ -33,12 +33,22 @@ object CoverFinder {
         cache.get(game.id)?.let { return it }
         val bmp = try {
             val custom = customFile(ctx, game.id)
-            if (custom.exists()) decode(custom.readBytes(), maxWidth) else findBytes(game)?.let { decode(it, maxWidth) }
+            if (custom.exists()) decode(custom.readBytes(), maxWidth)
+            else findBytes(game)?.let { decode(it, maxWidth) } ?: exeIcon(ctx, game)
         } catch (e: Throwable) {
             null
         }
         if (bmp != null) cache.put(game.id, bmp)
         return bmp
+    }
+
+    /** Ikon dari file .exe (hanya di build lengkap dengan core Windows). */
+    private fun exeIcon(ctx: Context, game: Game): Bitmap? {
+        val core = WindowsCores.impl ?: return null
+        val exe = WindowsCores.exeFor(ctx, game) ?: return null
+        val out = File(File(ctx.filesDir, "covers").apply { mkdirs() }, "${game.id}.exeicon.png")
+        if (!out.exists() && !core.extractIcon(exe, out)) return null
+        return BitmapFactory.decodeFile(out.absolutePath)
     }
 
     private fun decode(bytes: ByteArray, maxWidth: Int): Bitmap? {

@@ -8,42 +8,122 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  build:
+  # PlayAll Lite: tanpa core Windows (cepat, ~2 menit). Juga jadi cek awal kode PlayAll.
+  lite:
     runs-on: ubuntu-latest
     steps:
-      - name: Ambil kode
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Pasang Java 17
-        uses: actions/setup-java@v4
+      - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
 
-      - name: Pasang Gradle
-        uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.7"
 
-      - name: Build APK
+      - name: Build PlayAll Lite
         run: gradle assembleDebug --no-daemon --stacktrace
 
-      - name: Beri nama APK
+      - name: Simpan APK Lite
         run: |
           mkdir -p out
-          cp app/build/outputs/apk/debug/app-debug.apk "out/PlayAll-build${{ github.run_number }}.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "out/PlayAll-Lite-build${{ github.run_number }}.apk"
 
-      - name: Simpan APK (tab Actions)
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
-          name: PlayAll-build${{ github.run_number }}
+          name: lite
           path: out/*.apk
+
+  # PlayAll lengkap: PlayAll + core Windows dari Winlator Ludashi (Wine + Box64 + DXVK).
+  full:
+    needs: lite
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Ambil kode PlayAll
+        uses: actions/checkout@v4
+        with:
+          path: playall
+
+      - name: Baca versi Winlator Ludashi yang dipakai
+        id: pin
+        run: echo "sha=$(tr -d '[:space:]' < playall/core/LUDASHI_COMMIT)" >> "$GITHUB_OUTPUT"
+
+      - name: Ambil source Winlator Ludashi
+        uses: actions/checkout@v4
+        with:
+          repository: StevenMXZ/Winlator-Ludashi
+          ref: ${{ steps.pin.outputs.sha }}
+          path: core-src
+          submodules: recursive
+
+      - name: Kosongkan ruang disk runner
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /usr/local/lib/node_modules /opt/hostedtoolcache/CodeQL || true
+          df -h
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Gabungkan PlayAll ke Winlator
+        run: python3 playall/core/merge.py playall core-src
+
+      - name: Siapkan alat native
+        working-directory: core-src
+        run: bash .github/scripts/prepare-native-tools.sh
+
+      - name: Pasang Rust untuk Android
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Cek Steam launcher bawaan
+        working-directory: core-src
+        run: bash .github/scripts/prepare-steam-launcher.sh
+
+      - name: Siapkan Gradle
+        working-directory: core-src
+        run: bash .github/scripts/prepare-gradle.sh
+
+      - name: Build PlayAll lengkap
+        working-directory: core-src
+        run: >-
+          bash gradlew assembleRelease --no-daemon --max-workers=2
+          -Dorg.gradle.jvmargs="-Xmx3072m -XX:MaxMetaspaceSize=1024m -Dfile.encoding=UTF-8"
+          -Pkotlin.compiler.execution.strategy=in-process
+          --no-configuration-cache --stacktrace
+
+      - name: Info runner kalau gagal
+        if: failure()
+        run: df -h; free -h
+
+      - name: Simpan APK
+        run: |
+          mkdir -p out
+          cp core-src/app/build/outputs/apk/release/app-release.apk "out/PlayAll-build${{ github.run_number }}.apk"
+          ls -la out
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: lite
+          path: out
 
       - name: Terbitkan ke Releases
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
           name: PlayAll build ${{ github.run_number }}
-          body: APK otomatis dari commit ${{ github.sha }}
+          body: |
+            PlayAll-buildN.apk      = versi lengkap (bisa main game PC .exe lewat core Windows)
+            PlayAll-Lite-buildN.apk = versi ringan (RPG Maker MV/MZ & HTML5 saja)
+            Commit: ${{ github.sha }}
           files: out/*.apk

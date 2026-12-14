@@ -26,7 +26,7 @@ class SplashView(context: Context, private val onDone: () -> Unit) : FrameLayout
     private val ring1 = ring()
     private val ring2 = ring()
     private val logo = ImageView(context).apply {
-        setImageResource(R.drawable.ic_launcher)
+        setImageResource(R.drawable.playall_logo)
         alpha = 0f
         scaleX = 0.2f
         scaleY = 0.2f
