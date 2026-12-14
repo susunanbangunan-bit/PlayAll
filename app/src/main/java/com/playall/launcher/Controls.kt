@@ -74,7 +74,7 @@ object ControlStore {
     fun keyName(code: Int): String = KEYS.firstOrNull { it.second == code }?.first ?: "Tombol $code"
 
     fun defaults(): MutableList<Ctrl> = mutableListOf(
-        Ctrl(Ctrl.TYPE_JOYSTICK, "", 0, 0.13f, 0.70f, 70f),
+        Ctrl(Ctrl.TYPE_JOYSTICK, "", 0, 0.13f, 0.70f, 75f),
         Ctrl(Ctrl.TYPE_BUTTON, "OK", KeyEvent.KEYCODE_Z, 0.90f, 0.72f, 36f),
         Ctrl(Ctrl.TYPE_BUTTON, "Batal", KeyEvent.KEYCODE_X, 0.79f, 0.84f, 30f),
         Ctrl(Ctrl.TYPE_BUTTON, "Menu", KeyEvent.KEYCODE_ESCAPE, 0.90f, 0.47f, 26f),

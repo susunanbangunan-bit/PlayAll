@@ -1,6 +1,7 @@
 package com.playall.launcher
 
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.Color
 import android.net.Uri
 import android.graphics.Typeface
@@ -11,12 +12,14 @@ import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebStorage
 import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
-import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -34,60 +37,158 @@ class MainActivity : AppCompatActivity() {
         if (res.resultCode == RESULT_OK && path != null) onFilePicked(File(path))
     }
 
+    private val pickWallpaper = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) saveImage(uri, Wallpaper.customFile(this)) {
+            Wallpaper.setCustom(this)
+            Wallpaper.apply(this, wallpaperView)
+        }
+    }
+
+    private var pendingCoverId: String? = null
+    private val pickCover = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        val id = pendingCoverId
+        if (uri != null && id != null) saveImage(uri, CoverFinder.customFile(this, id)) { adapter.reload(id) }
+    }
+
+    private lateinit var wallpaperView: ImageView
+    private lateinit var grid: RecyclerView
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        val root = LinearLayout(this).apply {
+        wallpaperView = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
+        Wallpaper.apply(this, wallpaperView)
+        val dim = View(this).apply { setBackgroundColor(0x66000000) }
+
+        val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(20), dp(16), dp(16))
+            setPadding(dp(14), dp(20), dp(14), dp(14))
         }
 
-        root.addView(TextView(this).apply {
+        // Baris judul + tombol pengaturan
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        header.addView(ImageView(this).apply { setImageResource(R.drawable.ic_launcher) }, LinearLayout.LayoutParams(dp(36), dp(36)))
+        header.addView(TextView(this).apply {
             text = "PlayAll"
-            textSize = 28f
+            textSize = 26f
             setTypeface(typeface, Typeface.BOLD)
             setTextColor(Color.WHITE)
-        })
-        root.addView(TextView(this).apply {
-            text = "RPG Maker • Ren'Py • Godot • HTML5"
-            textSize = 13f
-            setTextColor(0xFF9A9AB0.toInt())
-            setPadding(0, 0, 0, dp(12))
-        })
+            setPadding(dp(10), 0, 0, 0)
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        header.addView(TextView(this).apply {
+            text = "⚙"
+            textSize = 22f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            setOnClickListener { showSettings() }
+        }, LinearLayout.LayoutParams(dp(44), dp(44)))
+        content.addView(header)
+        content.addView(View(this), LinearLayout.LayoutParams(1, dp(12)))
 
         emptyText = TextView(this).apply {
             text = "Belum ada game.\n\nTekan \"Pilih game (.exe)\" lalu pilih file .exe di folder game.\nGame langsung jalan dari foldernya, tanpa disalin.\n\nSudah bisa dimainkan:\nRPG Maker MV, RPG Maker MZ, dan game HTML5."
             textSize = 15f
             gravity = Gravity.CENTER
-            setTextColor(0xFFB0B0C0.toInt())
+            setTextColor(0xFFD0D0E0.toInt())
+            setShadowLayer(4f, 0f, 1f, Color.BLACK)
         }
 
-        val list = RecyclerView(this).apply {
-            layoutManager = LinearLayoutManager(this@MainActivity)
+        adapter = GameAdapter(this, onClick = ::openGame, onLongClick = ::showGameOptions)
+        grid = RecyclerView(this).apply {
+            layoutManager = GridLayoutManager(this@MainActivity, spanCount())
+            adapter = this@MainActivity.adapter
+            clipToPadding = false
         }
-        adapter = GameAdapter(onClick = ::openGame, onLongClick = ::showGameOptions)
-        list.adapter = adapter
 
-        val content = android.widget.FrameLayout(this)
-        content.addView(list, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        content.addView(emptyText, android.widget.FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER,
-        ))
-        root.addView(content, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        val listArea = FrameLayout(this)
+        listArea.addView(grid, FrameLayout.LayoutParams(-1, -1))
+        listArea.addView(emptyText, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER))
+        content.addView(listArea, LinearLayout.LayoutParams(-1, 0, 1f))
 
-        val buttons = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(0, dp(12), 0, 0)
-        }
-        buttons.addView(MaterialButton(this).apply {
+        content.addView(MaterialButton(this).apply {
             text = "🎮  Pilih game (.exe)"
             textSize = 16f
             setOnClickListener { openBrowser() }
-        }, LinearLayout.LayoutParams(0, dp(56), 1f))
-        root.addView(buttons)
+        }, LinearLayout.LayoutParams(-1, dp(56)).apply { topMargin = dp(10) })
 
+        val root = FrameLayout(this)
+        root.addView(wallpaperView, FrameLayout.LayoutParams(-1, -1))
+        root.addView(dim, FrameLayout.LayoutParams(-1, -1))
+        root.addView(content, FrameLayout.LayoutParams(-1, -1))
         setContentView(root)
         refresh()
+
+        // Animasi pembuka (hanya saat aplikasi baru dibuka)
+        if (savedInstanceState == null && Wallpaper.bootAnimationEnabled(this)) {
+            content.alpha = 0f
+            val splash = SplashView(this) {
+                content.translationY = dp(20).toFloat()
+                content.animate().alpha(1f).translationY(0f).setDuration(350).start()
+            }
+            root.addView(splash, FrameLayout.LayoutParams(-1, -1))
+            splash.post { splash.start() }
+        }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        (grid.layoutManager as? GridLayoutManager)?.spanCount = spanCount()
+    }
+
+    private fun spanCount(): Int {
+        val widthDp = resources.configuration.screenWidthDp
+        return (widthDp / 170).coerceIn(2, 6)
+    }
+
+    // ---------------- Pengaturan ----------------
+
+    private fun showSettings() {
+        val boot = Wallpaper.bootAnimationEnabled(this)
+        val items = arrayOf(
+            "🖼️ Wallpaper: pilih gambar dari galeri",
+            "🎨 Wallpaper: warna bawaan",
+            if (boot) "✨ Animasi pembuka: NYALA (matikan)" else "✨ Animasi pembuka: MATI (nyalakan)",
+        )
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Pengaturan")
+            .setItems(items) { _, which ->
+                when (which) {
+                    0 -> pickWallpaper.launch("image/*")
+                    1 -> pickPresetWallpaper()
+                    2 -> {
+                        Wallpaper.setBootAnimation(this, !boot)
+                        Toast.makeText(this, if (!boot) "Animasi pembuka dinyalakan" else "Animasi pembuka dimatikan", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+            .setNegativeButton("Tutup", null)
+            .show()
+    }
+
+    private fun pickPresetWallpaper() {
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Warna wallpaper")
+            .setItems(Wallpaper.PRESETS.map { it.name }.toTypedArray()) { _, which ->
+                Wallpaper.setPreset(this, which)
+                Wallpaper.apply(this, wallpaperView)
+            }
+            .show()
+    }
+
+    /** Menyalin gambar pilihan dari galeri ke penyimpanan aplikasi. */
+    private fun saveImage(uri: Uri, dest: File, then: () -> Unit) {
+        executor.execute {
+            val ok = runCatching {
+                contentResolver.openInputStream(uri)?.use { input -> dest.outputStream().use { input.copyTo(it) } }
+                    ?: throw IllegalStateException()
+            }.isSuccess
+            runOnUiThread {
+                if (ok) then() else Toast.makeText(this, "Gambar tidak bisa dibuka", Toast.LENGTH_SHORT).show()
+            }
+        }
     }
 
     override fun onResume() {
@@ -304,10 +405,18 @@ class MainActivity : AppCompatActivity() {
     private fun showGameOptions(game: Game) {
         MaterialAlertDialogBuilder(this)
             .setTitle(game.name)
-            .setItems(arrayOf("Ganti nama", "Hapus game")) { _, which ->
+            .setItems(arrayOf("Ganti nama", "Ganti gambar game", "Pakai gambar otomatis", "Hapus game")) { _, which ->
                 when (which) {
                     0 -> renameGame(game)
-                    1 -> confirmDelete(game)
+                    1 -> {
+                        pendingCoverId = game.id
+                        pickCover.launch("image/*")
+                    }
+                    2 -> {
+                        CoverFinder.customFile(this, game.id).delete()
+                        adapter.reload(game.id)
+                    }
+                    3 -> confirmDelete(game)
                 }
             }
             .show()
@@ -343,6 +452,8 @@ class MainActivity : AppCompatActivity() {
             .setPositiveButton("Hapus") { _, _ ->
                 executor.execute {
                     if (game.copied) File(game.baseDir).deleteRecursively()
+                    CoverFinder.customFile(this, game.id).delete()
+                    CoverFinder.forget(game.id)
                     GameLibrary.remove(this, game.id)
                     runOnUiThread {
                         WebStorage.getInstance().deleteOrigin(game.origin)

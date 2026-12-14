@@ -1,28 +1,49 @@
 // Perbaikan otomatis PlayAll untuk game RPG Maker MV/MZ & HTML5 di Android.
-// - Layar penuh (stretch) tanpa merusak posisi sentuhan
+// - Ukuran layar: asli (pas layar), 720p / 1080p / 2K, atau stretch — posisi sentuhan tetap akurat
 // - Suara: MV memaksa file .m4a di HP, padahal game PC biasanya hanya punya .ogg
 // - Video: MV memaksa .mp4 di HP, padahal game PC biasanya hanya punya .webm
 window.PlayAllPatch = window.PlayAllPatch || (function () {
-  var stretch = !!window.__PA_STRETCH;
-  var done = { css: false, audio: false, video: false, touch: false, unlock: false };
+  var mode = window.__PA_MODE || 'fit';
+  var done = { css: false, audio: false, video: false, touch: false, unlock: false, size: false };
+  var modeStyle = null;
+  var SEL = '#GameCanvas,#GameVideo,#UpperCanvas,#gameCanvas,#gameVideo';
+  var BASE = 'position:absolute !important;left:0 !important;top:0 !important;right:0 !important;' +
+    'bottom:0 !important;margin:auto !important;';
   var started = Date.now();
 
   function addCss() {
     if (done.css || !document.head) return;
     var st = document.createElement('style');
-    st.textContent =
-      'html,body{margin:0;padding:0;background:#000;overflow:hidden;}' +
-      'body.pa-stretch #GameCanvas,body.pa-stretch #GameVideo,body.pa-stretch #UpperCanvas,' +
-      'body.pa-stretch #gameCanvas,body.pa-stretch #gameVideo{' +
-      'position:absolute !important;left:0 !important;top:0 !important;right:0 !important;bottom:0 !important;' +
-      'margin:0 !important;width:100vw !important;height:100vh !important;}';
+    st.textContent = 'html,body{margin:0;padding:0;background:#000;overflow:hidden;}';
     document.head.appendChild(st);
+    modeStyle = document.createElement('style');
+    document.head.appendChild(modeStyle);
     done.css = true;
   }
 
-  function applyClass() {
-    if (document.body) document.body.classList.toggle('pa-stretch', stretch);
+  // Ukuran game di layar.
+  //  fit     : biarkan game mengatur sendiri (ukuran asli, pas layar, tidak gepeng)
+  //  stretch : penuhi layar
+  //  720/1080/1440 : tinggi game = sekian piksel layar (rasio tetap), maksimal sebesar layar
+  function applyMode() {
+    if (!modeStyle) return false;
+    if (mode === 'stretch') {
+      modeStyle.textContent = SEL + '{' + BASE + 'width:100vw !important;height:100vh !important;}';
+      return true;
+    }
+    var target = parseInt(mode, 10);
+    if (!target) { modeStyle.textContent = ''; return true; }
+    if (typeof Graphics === 'undefined' || !Graphics._width || !Graphics._height) return false;
+    var dpr = window.devicePixelRatio || 1;
+    var h = target / dpr;
+    var w = h * Graphics._width / Graphics._height;
+    var s = Math.min(1, window.innerWidth / w, window.innerHeight / h);
+    w = Math.floor(w * s);
+    h = Math.floor(h * s);
+    modeStyle.textContent = SEL + '{' + BASE + 'width:' + w + 'px !important;height:' + h + 'px !important;}';
+    return true;
   }
+  window.addEventListener('resize', function () { applyMode(); });
 
   function patchAudio() {
     if (done.audio || typeof AudioManager === 'undefined' || !AudioManager.audioFileExt) return;
@@ -91,20 +112,20 @@ window.PlayAllPatch = window.PlayAllPatch || (function () {
   var timer = setInterval(function () {
     try {
       addCss();
-      applyClass();
+      if (!done.size) done.size = applyMode();
       addUnlock();
       patchAudio();
       patchVideo();
       patchTouch();
     } catch (e) {}
-    if ((done.css && done.audio && done.video && done.touch && document.body) || Date.now() - started > 60000) {
-      applyClass();
+    if ((done.css && done.audio && done.video && done.touch && done.size) || Date.now() - started > 60000) {
+      applyMode();
       clearInterval(timer);
     }
   }, 50);
 
   return {
-    setStretch: function (b) { stretch = !!b; applyClass(); return stretch; },
+    setMode: function (m) { mode = String(m || 'fit'); applyMode(); return mode; },
     pause: function () { var c = audioContext(); if (c && c.suspend) c.suspend(); return 'paused'; },
     resume: function () { unlockAudio(); return 'resumed'; }
   };

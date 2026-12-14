@@ -53,9 +53,10 @@ class GameActivity : AppCompatActivity() {
     private val cheatLib: String by lazy { readAsset("cheats.js") }
     private val patchLib: String by lazy { readAsset("patch.js") }
 
-    private var stretch: Boolean
-        get() = prefs.getBoolean("stretch", true)
-        set(v) = prefs.edit().putBoolean("stretch", v).apply()
+    /** "fit" = ukuran asli (pas layar, tidak gepeng), "720"/"1080"/"1440", atau "stretch". */
+    private var displayMode: String
+        get() = prefs.getString("display_mode", "fit") ?: "fit"
+        set(v) = prefs.edit().putString("display_mode", v).apply()
 
     private var controlsVisible: Boolean
         get() = prefs.getBoolean("controls_visible", game.engine.hasCheats)
@@ -109,7 +110,7 @@ class GameActivity : AppCompatActivity() {
                 override fun onPageFinished(view: WebView, url: String?) {
                     super.onPageFinished(view, url)
                     view.evaluateJavascript(patchScript(), null)
-                    view.evaluateJavascript("PlayAllPatch.setStretch($stretch)", null)
+                    view.evaluateJavascript("PlayAllPatch.setMode('$displayMode')", null)
                 }
             }
         }
@@ -184,7 +185,7 @@ class GameActivity : AppCompatActivity() {
         webView.requestFocus()
     }
 
-    private fun patchScript() = "window.__PA_STRETCH = $stretch;\n$patchLib"
+    private fun patchScript() = "window.__PA_MODE = '$displayMode';\n$patchLib"
 
     private fun readAsset(name: String) = assets.open(name).bufferedReader().use { it.readText() }
 
@@ -203,8 +204,8 @@ class GameActivity : AppCompatActivity() {
     private fun showMainMenu() {
         val items = mutableListOf<Pair<String, () -> Unit>>()
         if (game.engine.hasCheats) items += "⚡ Cheat" to { showCheatMenu() }
-        items += (if (stretch) "🖥️ Layar: PENUH (ganti ke rasio asli)" else "🖥️ Layar: RASIO ASLI (ganti ke penuh)") to { toggleStretch() }
-        items += (if (controlsVisible) "🎮 Sembunyikan joystick & tombol" else "🎮 Tampilkan joystick & tombol") to { toggleControls() }
+        items += "🖥️ Ukuran layar: ${modeLabel(displayMode)}" to { chooseDisplayMode() }
+        items += (if (controlsVisible) "🎮 Sembunyikan tombol panah & tombol" else "🎮 Tampilkan tombol panah & tombol") to { toggleControls() }
         items += "✏️ Edit tombol" to { setEditMode(true) }
         items += "🔆 Transparansi tombol" to { askOpacity() }
         items += "🚪 Keluar game" to { confirmExit() }
@@ -216,10 +217,39 @@ class GameActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun toggleStretch() {
-        stretch = !stretch
-        webView.evaluateJavascript("window.PlayAllPatch && PlayAllPatch.setStretch($stretch)", null)
-        toast(if (stretch) "Layar penuh" else "Rasio asli")
+    private fun modeLabel(mode: String) = when (mode) {
+        "720" -> "720p (HD)"
+        "1080" -> "1080p (Full HD)"
+        "1440" -> "2K (1440p)"
+        "stretch" -> "Penuh (stretch)"
+        else -> "Asli (pas layar)"
+    }
+
+    /** Hanya resolusi yang muat di layar HP/tablet ini yang ditampilkan. */
+    private fun chooseDisplayMode() {
+        val m = resources.displayMetrics
+        val screenShort = minOf(m.widthPixels, m.heightPixels)
+        val modes = mutableListOf("fit")
+        for (h in listOf("720", "1080", "1440")) if (h.toInt() <= screenShort + 8) modes += h
+        modes += "stretch"
+        val labels = modes.map {
+            when (it) {
+                "fit" -> "Asli (pas layar, tidak gepeng)"
+                "stretch" -> "Penuh (stretch, bisa gepeng)"
+                else -> modeLabel(it)
+            }
+        }.toTypedArray()
+        val current = modes.indexOf(displayMode).coerceAtLeast(0)
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Ukuran layar (layarmu ${maxOf(m.widthPixels, m.heightPixels)}×$screenShort)")
+            .setSingleChoiceItems(labels, current) { dialog, which ->
+                displayMode = modes[which]
+                webView.evaluateJavascript("window.PlayAllPatch && PlayAllPatch.setMode('${modes[which]}')", null)
+                toast("Ukuran layar: ${modeLabel(modes[which])}")
+                dialog.dismiss()
+            }
+            .setNegativeButton("Batal", null)
+            .show()
     }
 
     private fun toggleControls() {
@@ -254,9 +284,9 @@ class GameActivity : AppCompatActivity() {
 
     private fun editControl(c: Ctrl) {
         if (c.isJoystick) {
-            val options = arrayOf("Perbesar", "Perkecil", "Hapus joystick")
+            val options = arrayOf("Perbesar", "Perkecil", "Hapus tombol panah")
             MaterialAlertDialogBuilder(this)
-                .setTitle("Joystick")
+                .setTitle("Tombol panah (D-pad)")
                 .setItems(options) { _, which ->
                     when (which) {
                         0 -> c.size = (c.size + 8f).coerceAtMost(130f)

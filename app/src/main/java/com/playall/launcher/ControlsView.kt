@@ -6,6 +6,8 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.DashPathEffect
 import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
@@ -93,13 +95,7 @@ class ControlsView(
             val y = cy(c)
             val r = radius(c)
             if (c.isJoystick) {
-                fill.color = Color.argb((a * 0.35f).roundToInt(), 255, 255, 255)
-                canvas.drawCircle(x, y, r, fill)
-                stroke.color = Color.argb((a * 0.8f).roundToInt(), 255, 255, 255)
-                canvas.drawCircle(x, y, r, stroke)
-                fill.color = Color.argb((a * 0.85f).roundToInt(), 255, 255, 255)
-                val active = pointerCtrl.containsValue(c)
-                canvas.drawCircle(x + if (active) knobDx else 0f, y + if (active) knobDy else 0f, r * 0.42f, fill)
+                drawDpad(canvas, x, y, r, a)
             } else {
                 val isDown = c in pressed
                 fill.color = if (isDown) Color.argb(a, 124, 108, 242) else Color.argb((a * 0.45f).roundToInt(), 30, 30, 40)
@@ -121,8 +117,45 @@ class ControlsView(
         }
     }
 
+    /** D-pad: 4 tombol panah berbentuk tanda plus. Arah yang ditekan menyala. */
+    private fun drawDpad(canvas: Canvas, x: Float, y: Float, r: Float, a: Int) {
+        val arm = r * 0.62f
+        val half = arm / 2f
+        val corner = arm * 0.25f
+        val dirs = listOf(
+            KeyEvent.KEYCODE_DPAD_UP to RectF(x - half, y - r, x + half, y - half * 0.2f),
+            KeyEvent.KEYCODE_DPAD_DOWN to RectF(x - half, y + half * 0.2f, x + half, y + r),
+            KeyEvent.KEYCODE_DPAD_LEFT to RectF(x - r, y - half, x - half * 0.2f, y + half),
+            KeyEvent.KEYCODE_DPAD_RIGHT to RectF(x + half * 0.2f, y - half, x + r, y + half),
+        )
+        // bagian tengah
+        fill.color = Color.argb((a * 0.45f).roundToInt(), 30, 30, 40)
+        canvas.drawRect(x - half, y - half, x + half, y + half, fill)
+        for ((key, rect) in dirs) {
+            val on = key in joyKeys
+            fill.color = if (on) Color.argb(a, 124, 108, 242) else Color.argb((a * 0.45f).roundToInt(), 30, 30, 40)
+            canvas.drawRoundRect(rect, corner, corner, fill)
+            stroke.color = Color.argb((a * 0.9f).roundToInt(), 255, 255, 255)
+            canvas.drawRoundRect(rect, corner, corner, stroke)
+            drawArrow(canvas, key, rect.centerX(), rect.centerY(), arm * 0.28f, a)
+        }
+    }
+
+    private fun drawArrow(canvas: Canvas, key: Int, cx: Float, cy: Float, s: Float, a: Int) {
+        val p = Path()
+        when (key) {
+            KeyEvent.KEYCODE_DPAD_UP -> { p.moveTo(cx, cy - s); p.lineTo(cx - s, cy + s * 0.6f); p.lineTo(cx + s, cy + s * 0.6f) }
+            KeyEvent.KEYCODE_DPAD_DOWN -> { p.moveTo(cx, cy + s); p.lineTo(cx - s, cy - s * 0.6f); p.lineTo(cx + s, cy - s * 0.6f) }
+            KeyEvent.KEYCODE_DPAD_LEFT -> { p.moveTo(cx - s, cy); p.lineTo(cx + s * 0.6f, cy - s); p.lineTo(cx + s * 0.6f, cy + s) }
+            else -> { p.moveTo(cx + s, cy); p.lineTo(cx - s * 0.6f, cy - s); p.lineTo(cx - s * 0.6f, cy + s) }
+        }
+        p.close()
+        fill.color = Color.argb(a.coerceAtLeast(150), 255, 255, 255)
+        canvas.drawPath(p, fill)
+    }
+
     private fun hit(x: Float, y: Float): Ctrl? = controls.asReversed().firstOrNull { c ->
-        val extra = if (c.isJoystick) 1.4f else 1.25f
+        val extra = if (c.isJoystick) 1.3f else 1.25f
         hypot(x - cx(c), y - cy(c)) <= radius(c) * extra
     }
 
@@ -171,7 +204,7 @@ class ControlsView(
         knobDy = dy
 
         val keys = HashSet<Int>()
-        if (dist > r * 0.3f) {
+        if (dist > r * 0.22f) {
             // 8 arah: 0=kanan, 1=kanan-bawah, 2=bawah, ... (sumbu y ke bawah)
             val angle = Math.toDegrees(atan2(dy.toDouble(), dx.toDouble()))
             val sector = (((angle + 360.0) % 360.0) / 45.0).roundToInt() % 8
