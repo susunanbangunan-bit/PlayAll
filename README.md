@@ -1,0 +1,103 @@
+# PlayAll
+
+Launcher Android untuk memainkan game PC buatan RPG Maker, Ren'Py, Godot, dan HTML5.
+APK dibuild otomatis oleh GitHub Actions, jadi **tidak perlu laptop**.
+
+## Status
+
+| Engine | Status |
+|---|---|
+| RPG Maker MV / MZ | ✅ Bisa dimainkan + menu cheat |
+| HTML5 | ✅ Bisa dimainkan |
+| RPG Maker 2000/2003 | ⏳ Fase 2 (EasyRPG Player) |
+| RPG Maker XP / VX / VX Ace | ⏳ Fase 3 (mkxp-z) |
+| Ren'Py | ⏳ Fase 4 |
+| Godot | ⏳ Fase 5 |
+| Unity | 🧪 Fase terakhir (eksperimental) |
+
+Game yang engine-nya belum didukung tetap bisa diimpor. Aplikasi akan mengenali engine-nya, dan game itu otomatis bisa dimainkan setelah core-nya ditambahkan.
+
+## Cara upload ke GitHub dari tablet/HP (pakai Termux)
+
+1. Install **Termux** dari F-Droid (versi Play Store sudah lama tidak di-update).
+2. Buka Termux, lalu jalankan:
+   ```
+   pkg update -y && pkg install -y git gh unzip
+   termux-setup-storage
+   ```
+   Izinkan akses penyimpanan saat diminta.
+3. Ekstrak project (anggap `PlayAll.zip` ada di folder Download):
+   ```
+   cd ~ && unzip ~/storage/downloads/PlayAll.zip && cd ~/PlayAll
+   ```
+4. Login GitHub (izin `workflow` wajib supaya file Actions bisa di-push):
+   ```
+   gh auth login -s workflow
+   gh auth setup-git
+   ```
+   Pilih: GitHub.com → HTTPS → Login with a web browser. Salin kodenya, lalu buka link yang muncul.
+5. Isi identitas, lalu buat repo dan upload:
+   ```
+   git config --global user.name "NamaKamu"
+   git config --global user.email "email@kamu.com"
+   git init -b main
+   git add .
+   git commit -m "PlayAll versi awal"
+   gh repo create PlayAll --public --source=. --push
+   ```
+6. Buka repo di browser, masuk ke tab **Actions**, dan tunggu sekitar 5–10 menit.
+   Kalau sudah centang hijau, APK ada di bagian **Releases** di halaman repo. Download, lalu install.
+
+### Update setelah mengubah kode
+```
+cd ~/PlayAll
+git add . && git commit -m "pesan perubahan" && git push
+```
+Setiap kali push, APK baru otomatis dibuild. APK baru bisa langsung di-install menimpa versi lama (save game tidak hilang), karena kunci tanda tangannya tetap (`keystore/debug.keystore`).
+
+## Cara main
+
+1. Salin game PC ke HP/tablet (bentuk folder atau ZIP).
+2. Buka PlayAll, tekan **+ Folder** atau **+ ZIP**.
+3. Tunggu proses salin selesai, lalu tekan nama game untuk main.
+4. Tekan lama nama game untuk ganti nama atau menghapusnya.
+
+## Menu cheat (RPG Maker MV/MZ)
+
+Tombol **CHEAT** ada di pojok kanan atas saat bermain. Cheat hanya bisa dipakai setelah masuk ke dalam game (bukan di layar judul).
+
+- 💰 Tambah uang
+- ⭐ Naik level semua anggota party
+- 💪 Tambah stat (ATK, DEF, MAT, MDF, AGI, LUK, HP & MP maks)
+- ❤️ Pulihkan HP & MP
+- 🎒 Semua item ×99 + semua senjata & armor (key item tidak ikut, supaya cerita tidak rusak)
+- 🛡️ God mode: tidak bisa kena damage
+- 👻 Tembus tembok
+- 🚫 Matikan pertarungan acak
+- 🔢 Ubah variabel / 🔀 ubah switch game (untuk yang sudah paham)
+
+Kode cheat ada di `app/src/main/assets/cheats.js`, jadi gampang kalau mau menambah cheat baru.
+
+## Batasan saat ini
+
+- Game MV/MZ yang memakai plugin khusus Windows/NW.js (misalnya membaca file langsung pakai `require('fs')`) bisa error.
+- Save game MV/MZ disimpan di dalam aplikasi. Menghapus game atau uninstall aplikasi akan menghapus save-nya.
+
+## Struktur project
+
+```
+app/src/main/java/com/playall/launcher/
+  MainActivity.kt     layar daftar game + impor
+  GameActivity.kt     pemutar game (WebView) + menu cheat
+  EngineDetector.kt   deteksi engine dari file penanda
+  Importer.kt         salin folder / ekstrak ZIP
+  GameFileHandler.kt  menyajikan file game ke WebView
+  GameLibrary.kt      daftar game tersimpan
+  Game.kt             data game + daftar engine
+app/src/main/assets/cheats.js   kode cheat MV/MZ
+.github/workflows/build.yml     build APK otomatis
+```
+
+## Lisensi
+
+Saat core EasyRPG Player (GPLv3) dan mkxp-z (GPLv2+) ditambahkan, project ini wajib tetap open source dengan lisensi GPL yang sesuai.

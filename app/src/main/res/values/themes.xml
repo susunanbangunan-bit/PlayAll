@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.PlayAll" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="colorPrimary">#7C6CF2</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="android:windowBackground">#121218</item>
+        <item name="android:statusBarColor">#121218</item>
+        <item name="android:navigationBarColor">#121218</item>
+    </style>
+
+    <style name="Theme.PlayAll.Game" parent="Theme.PlayAll">
+        <item name="android:windowBackground">#000000</item>
+        <item name="android:windowFullscreen">true</item>
+    </style>
+</resources>
