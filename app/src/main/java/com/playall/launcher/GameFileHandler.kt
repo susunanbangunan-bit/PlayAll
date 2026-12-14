@@ -13,15 +13,20 @@ import java.io.FileInputStream
  *
  * Nama file dicari tanpa membedakan huruf besar-kecil, karena game
  * buatan Windows sering salah huruf (Actor1.png vs actor1.png).
+ *
+ * "overlays" = folder yang isinya didahulukan (misalnya patch terjemahan yang
+ * ditaruh di sebelah .exe untuk game yang dibongkar dari .exe).
  */
-class GameFileHandler(root: File) : WebViewAssetLoader.PathHandler {
+class GameFileHandler(root: File, overlays: List<File> = emptyList()) : WebViewAssetLoader.PathHandler {
 
     private val rootDir: File = root.canonicalFile
+    private val overlayDirs: List<File> = overlays.mapNotNull { runCatching { it.canonicalFile }.getOrNull() }
+        .filter { it.isDirectory && it.path != rootDir.path }
     private val dirCache = HashMap<String, Map<String, File>>()
 
     override fun handle(path: String): WebResourceResponse {
         val clean = path.trimStart('/').ifEmpty { "index.html" }
-        val file = resolve(clean) ?: return notFound()
+        val file = overlayDirs.firstNotNullOfOrNull { resolveIn(it, clean) } ?: resolveIn(rootDir, clean) ?: return notFound()
         return try {
             WebResourceResponse(
                 mimeOf(file.name), null, 200, "OK",
@@ -33,14 +38,14 @@ class GameFileHandler(root: File) : WebViewAssetLoader.PathHandler {
         }
     }
 
-    private fun resolve(relative: String): File? {
-        val direct = File(rootDir, relative)
+    private fun resolveIn(base: File, relative: String): File? {
+        val direct = File(base, relative)
         val directCanon = runCatching { direct.canonicalFile }.getOrNull() ?: return null
-        if (!directCanon.path.startsWith(rootDir.path)) return null
+        if (!directCanon.path.startsWith(base.path)) return null
         if (directCanon.isFile) return directCanon
 
         // Cari tanpa membedakan huruf besar-kecil, satu folder demi satu folder.
-        var current = rootDir
+        var current = base
         for (part in relative.split('/').filter { it.isNotEmpty() && it != "." }) {
             if (part == "..") return null
             val listing = synchronized(dirCache) {

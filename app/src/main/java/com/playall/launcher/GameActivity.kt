@@ -16,6 +16,7 @@ import android.view.WindowManager
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.EditText
@@ -29,6 +30,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.webkit.ScriptHandler
 import androidx.webkit.WebViewAssetLoader
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
@@ -49,6 +51,7 @@ class GameActivity : AppCompatActivity() {
     private lateinit var editBar: LinearLayout
     private lateinit var game: Game
     private lateinit var prefs: SharedPreferences
+    private var documentStartHandler: ScriptHandler? = null
 
     private val cheatLib: String by lazy { readAsset("cheats.js") }
     private val patchLib: String by lazy { readAsset("patch.js") }
@@ -85,7 +88,7 @@ class GameActivity : AppCompatActivity() {
 
         val assetLoader = WebViewAssetLoader.Builder()
             .setDomain(game.host)
-            .addPathHandler("/", GameFileHandler(File(game.dir)))
+            .addPathHandler("/", GameFileHandler(File(game.dir), patchOverlays()))
             .build()
 
         webView = WebView(this).apply {
@@ -95,6 +98,7 @@ class GameActivity : AppCompatActivity() {
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true      // save game MV/MZ disimpan di localStorage
             settings.databaseEnabled = true
+            settings.cacheMode = WebSettings.LOAD_NO_CACHE  // file terjemahan baru langsung terbaca
             settings.mediaPlaybackRequiresUserGesture = false
             settings.allowFileAccess = false
             settings.allowContentAccess = false
@@ -117,11 +121,9 @@ class GameActivity : AppCompatActivity() {
 
         // Perbaikan suara & layar penuh dipasang sejak awal halaman dimuat (kalau WebView mendukung).
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
-            try {
+            documentStartHandler = runCatching {
                 WebViewCompat.addDocumentStartJavaScript(webView, patchScript(), setOf(game.origin))
-            } catch (e: Exception) {
-                // abaikan, nanti tetap dipasang lewat onPageFinished
-            }
+            }.getOrNull()
         }
 
         controlsView = ControlsView(this) { code, down -> sendKey(code, down) }.apply {
@@ -185,7 +187,40 @@ class GameActivity : AppCompatActivity() {
         webView.requestFocus()
     }
 
-    private fun patchScript() = "window.__PA_MODE = '$displayMode';\n$patchLib"
+    /** Bahasa yang "dilaporkan" ke game. Banyak game multi-bahasa memilih bahasa dari sini. */
+    private var gameLanguage: String
+        get() = prefs.getString("language", "en-US") ?: "en-US"
+        set(v) = prefs.edit().putString("language", v).apply()
+
+    private val languages = listOf(
+        "en-US" to "English",
+        "id-ID" to "Bahasa Indonesia",
+        "ja-JP" to "日本語 (Jepang)",
+        "zh-CN" to "中文 (China)",
+        "ko-KR" to "한국어 (Korea)",
+    )
+
+    private fun patchScript() = "window.__PA_MODE = '$displayMode'; window.__PA_LANG = '$gameLanguage';\n$patchLib"
+
+    /**
+     * Untuk game yang dibongkar dari .exe: patch terjemahan biasanya ditaruh di sebelah .exe
+     * (misalnya folder www/ atau data/). File-file itu didahulukan daripada hasil bongkaran.
+     */
+    private fun patchOverlays(): List<File> {
+        val base = File(game.baseDir)
+        if (!base.name.endsWith("_PlayAll")) return emptyList()
+        val exeFolder = base.parentFile ?: return emptyList()
+        val rel = File(game.dir).absolutePath.removePrefix(base.absolutePath).trim('/')
+        val candidates = mutableListOf<File>()
+        if (rel.isNotEmpty()) {
+            candidates += File(exeFolder, rel)
+            if (rel.contains('/')) candidates += File(exeFolder, rel.substringAfter('/'))
+            if (File(rel).name.equals("www", ignoreCase = true)) candidates += File(exeFolder, "www")
+        } else {
+            candidates += exeFolder
+        }
+        return candidates.filter { it.isDirectory }.distinct()
+    }
 
     private fun readAsset(name: String) = assets.open(name).bufferedReader().use { it.readText() }
 
@@ -205,6 +240,7 @@ class GameActivity : AppCompatActivity() {
         val items = mutableListOf<Pair<String, () -> Unit>>()
         if (game.engine.hasCheats) items += "⚡ Cheat" to { showCheatMenu() }
         items += "🖥️ Ukuran layar: ${modeLabel(displayMode)}" to { chooseDisplayMode() }
+        items += "🌐 Bahasa game: ${languages.firstOrNull { it.first == gameLanguage }?.second ?: gameLanguage}" to { chooseLanguage() }
         items += (if (controlsVisible) "🎮 Sembunyikan tombol panah & tombol" else "🎮 Tampilkan tombol panah & tombol") to { toggleControls() }
         items += "✏️ Edit tombol" to { setEditMode(true) }
         items += "🔆 Transparansi tombol" to { askOpacity() }
@@ -215,6 +251,37 @@ class GameActivity : AppCompatActivity() {
             .setItems(items.map { it.first }.toTypedArray()) { _, which -> items[which].second() }
             .setNegativeButton("Tutup", null)
             .show()
+    }
+
+    private fun chooseLanguage() {
+        val current = languages.indexOfFirst { it.first == gameLanguage }.coerceAtLeast(0)
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Bahasa game")
+            .setSingleChoiceItems(languages.map { it.second }.toTypedArray(), current) { dialog, which ->
+                dialog.dismiss()
+                val picked = languages[which].first
+                if (picked == gameLanguage) return@setSingleChoiceItems
+                gameLanguage = picked
+                MaterialAlertDialogBuilder(this)
+                    .setTitle("Muat ulang game?")
+                    .setMessage("Bahasa baru dipakai setelah game dimuat ulang. Progres yang belum disimpan akan hilang.")
+                    .setPositiveButton("Muat ulang") { _, _ -> reloadGame() }
+                    .setNegativeButton("Nanti", null)
+                    .show()
+            }
+            .setNegativeButton("Batal", null)
+            .show()
+    }
+
+    private fun reloadGame() {
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            // pasang ulang skrip dengan bahasa baru
+            documentStartHandler?.remove()
+            documentStartHandler = runCatching {
+                WebViewCompat.addDocumentStartJavaScript(webView, patchScript(), setOf(game.origin))
+            }.getOrNull()
+        }
+        webView.reload()
     }
 
     private fun modeLabel(mode: String) = when (mode) {

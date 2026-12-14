@@ -2,6 +2,19 @@
 // - Ukuran layar: asli (pas layar), 720p / 1080p / 2K, atau stretch — posisi sentuhan tetap akurat
 // - Suara: MV memaksa file .m4a di HP, padahal game PC biasanya hanya punya .ogg
 // - Video: MV memaksa .mp4 di HP, padahal game PC biasanya hanya punya .webm
+// - Bahasa: game multi-bahasa sering memilih bahasa dari bahasa sistem; di sini dipaksa sesuai pilihan
+(function () {
+  if (window.__PA_LANG_DONE) return;
+  var lang = window.__PA_LANG || 'en-US';
+  try {
+    Object.defineProperty(navigator, 'language', { get: function () { return lang; }, configurable: true });
+    Object.defineProperty(navigator, 'languages', { get: function () { return [lang, lang.split('-')[0]]; }, configurable: true });
+    Object.defineProperty(navigator, 'userLanguage', { get: function () { return lang; }, configurable: true });
+    Object.defineProperty(navigator, 'browserLanguage', { get: function () { return lang; }, configurable: true });
+  } catch (e) {}
+  window.__PA_LANG_DONE = true;
+})();
+
 window.PlayAllPatch = window.PlayAllPatch || (function () {
   var mode = window.__PA_MODE || 'fit';
   var done = { css: false, audio: false, video: false, touch: false, unlock: false, size: false };

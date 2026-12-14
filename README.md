@@ -66,6 +66,23 @@ Setiap kali push, APK baru otomatis dibuild. APK baru bisa langsung di-install m
 5. Masih punya game berbentuk ZIP? Pilih file `.zip` di penjelajah yang sama. ZIP tetap perlu diekstrak sekali.
 6. Tekan lama nama game untuk ganti nama atau menghapusnya dari daftar. Folder aslinya tidak ikut terhapus.
 
+## Fitur saat bermain (menu ☰)
+
+- **Ukuran layar**: Asli (pas layar, default), 720p, 1080p, 2K (hanya yang muat di layarmu), atau Penuh (stretch)
+- **Bahasa game**: English (default), Indonesia, Jepang, China, Korea. Game multi-bahasa memilih bahasanya dari sini.
+- **Tombol panah (D-pad) + tombol**: bisa digeser, diganti fungsinya, dibesarkan/dikecilkan, dan ditambah. Susunannya disimpan per game.
+- **Cheat** (khusus RPG Maker MV/MZ)
+
+## Patch terjemahan
+
+- Game folder biasa: timpa file game dengan file patch seperti biasa, lalu jalankan dari PlayAll.
+- Game yang dibongkar dari .exe: taruh patch terjemahan (misalnya folder `www/` atau `data/`) di sebelah .exe. File patch otomatis didahulukan daripada file hasil bongkaran, persis seperti di PC.
+
+## Layar utama
+
+- Grid game memakai gambar judul/logo game. Tekan lama kartu untuk mengganti gambarnya.
+- ⚙ Pengaturan: wallpaper (galeri atau warna bawaan) dan animasi pembuka.
+
 ## Menu cheat (RPG Maker MV/MZ)
 
 Tombol **CHEAT** ada di pojok kanan atas saat bermain. Cheat hanya bisa dipakai setelah masuk ke dalam game (bukan di layar judul).
