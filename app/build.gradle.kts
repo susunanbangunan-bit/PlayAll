@@ -9,10 +9,10 @@ android {
 
     defaultConfig {
         applicationId = "com.playall.launcher"
-        minSdk = 24
+        minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 3
+        versionName = "0.3.0"
     }
 
     // Kunci tanda tangan tetap (ada di repo), supaya APK baru bisa langsung
@@ -43,6 +43,11 @@ android {
     kotlinOptions {
         jvmTarget = "17"
     }
+    packaging {
+        resources {
+            excludes += setOf("META-INF/LICENSE*", "META-INF/NOTICE*", "META-INF/DEPENDENCIES")
+        }
+    }
 }
 
 dependencies {
@@ -53,4 +58,7 @@ dependencies {
     implementation("androidx.recyclerview:recyclerview:1.3.2")
     implementation("androidx.documentfile:documentfile:1.0.1")
     implementation("androidx.webkit:webkit:1.11.0")
+    // Membongkar game .exe yang berisi arsip 7-Zip
+    implementation("org.apache.commons:commons-compress:1.24.0")
+    implementation("org.tukaani:xz:1.9")
 }

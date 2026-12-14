@@ -116,39 +116,162 @@ class MainActivity : AppCompatActivity() {
             return
         }
         val folder = file.parentFile ?: return
+        val status = TextView(this).apply {
+            text = "Mengecek game..."
+            setPadding(dp(24), dp(16), dp(24), dp(8))
+        }
+        val checking = MaterialAlertDialogBuilder(this).setView(status).setCancelable(false).show()
+
         executor.execute {
             val folderPath = folder.absolutePath
+            val extracted = extractedFolderFor(file)
             val existing = GameLibrary.all(this).firstOrNull {
                 !it.copied && (it.dir == folderPath || it.dir.startsWith("$folderPath/"))
             }
-            val game: Game? = existing ?: run {
-                // Hanya cek folder .exe dan 1 tingkat di bawahnya (misalnya www/), jadi cepat.
-                val (engine, root) = EngineDetector.detect(folder, maxDepth = 2)
-                if (engine == Engine.UNKNOWN) {
-                    null
-                } else {
-                    val title = EngineDetector.readTitle(engine, root) ?: niceName(file, folder)
-                    Game(
-                        id = System.currentTimeMillis().toString(36),
-                        name = title,
-                        engine = engine,
-                        dir = root.absolutePath,
-                        baseDir = folderPath,
-                        copied = false,
-                    ).also { GameLibrary.add(this, it) }
+            var game: Game? = existing
+            var analysis: ExeUnpacker.Analysis? = null
+
+            if (game == null) {
+                // 1) Folder game biasa: cek folder .exe itu sendiri, lalu subfolder www/ (RPG Maker MV)
+                game = detectAndAdd(folder, file, folderPath, maxDepth = 1)
+                    ?: File(folder, "www").takeIf { it.isDirectory }?.let { detectAndAdd(it, file, folderPath, maxDepth = 1) }
+            }
+            if (game == null && extracted.isDirectory) {
+                // 2) Pernah dibongkar sebelumnya: pakai hasilnya, tidak perlu bongkar lagi
+                game = detectAndAdd(extracted, file, extracted.absolutePath, maxDepth = 5)
+            }
+            if (game == null && file.extension.equals("exe", ignoreCase = true)) {
+                // 3) Game yang isinya .exe doang: cek apakah ada arsip di dalamnya
+                analysis = runCatching { ExeUnpacker.analyze(file) }.getOrNull()
+            }
+
+            val foundGame = game
+            val foundAnalysis = analysis
+            runOnUiThread {
+                checking.dismiss()
+                refresh()
+                when {
+                    foundGame != null -> {
+                        Toast.makeText(this, "Terdeteksi: ${foundGame.engine.label}", Toast.LENGTH_SHORT).show()
+                        openGame(foundGame)
+                    }
+                    foundAnalysis != null -> handlePackedExe(file, foundAnalysis)
+                    else -> showUnknown(folder)
                 }
             }
-            runOnUiThread {
+        }
+    }
+
+    private fun extractedFolderFor(exe: File) = File(exe.parentFile, exe.nameWithoutExtension + "_PlayAll")
+
+    private fun detectAndAdd(dir: File, exe: File, baseDir: String, maxDepth: Int, copied: Boolean = false): Game? {
+        val (engine, root) = EngineDetector.detect(dir, maxDepth)
+        if (engine == Engine.UNKNOWN) return null
+        val title = EngineDetector.readTitle(engine, root) ?: niceName(exe, exe.parentFile ?: dir)
+        val game = Game(
+            id = System.currentTimeMillis().toString(36),
+            name = title,
+            engine = engine,
+            dir = root.absolutePath,
+            baseDir = baseDir,
+            copied = copied,
+        )
+        GameLibrary.add(this, game)
+        return game
+    }
+
+    private fun showUnknown(folder: File) {
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Engine tidak dikenali")
+            .setMessage("File di folder \"${folder.name}\" tidak cocok dengan engine yang dikenal (RPG Maker, Ren'Py, Godot, HTML5), dan tidak ada arsip game di dalam .exe-nya.\n\nPastikan kamu memilih .exe di folder utama game, bukan file setup/installer.")
+            .setPositiveButton("OK", null)
+            .show()
+    }
+
+    private fun handlePackedExe(exe: File, analysis: ExeUnpacker.Analysis) {
+        when (analysis.kind) {
+            ExeUnpacker.Kind.ZIP, ExeUnpacker.Kind.SEVEN_ZIP -> {
+                val type = if (analysis.kind == ExeUnpacker.Kind.ZIP) "ZIP" else "7-Zip"
+                MaterialAlertDialogBuilder(this)
+                    .setTitle("Game terbungkus di dalam .exe")
+                    .setMessage("File game ada di dalam ${exe.name} (format $type).\n\nPlayAll akan membongkarnya SEKALI ke folder:\n${extractedFolderFor(exe).name}\n\nSetelah itu game langsung jalan, dan lain kali tidak perlu dibongkar lagi.")
+                    .setPositiveButton("Bongkar & main") { _, _ -> unpackExe(exe, analysis) }
+                    .setNegativeButton("Batal", null)
+                    .show()
+            }
+            ExeUnpacker.Kind.GODOT_PCK -> {
+                val folder = exe.parentFile ?: return
+                val game = Game(
+                    id = System.currentTimeMillis().toString(36),
+                    name = niceName(exe, folder),
+                    engine = Engine.GODOT,
+                    dir = folder.absolutePath,
+                    baseDir = folder.absolutePath,
+                    copied = false,
+                )
+                GameLibrary.add(this, game)
                 refresh()
-                if (game == null) {
-                    MaterialAlertDialogBuilder(this)
-                        .setTitle("Engine tidak dikenali")
-                        .setMessage("File di folder \"${folder.name}\" tidak cocok dengan engine yang dikenal (RPG Maker, Ren'Py, Godot, HTML5).\n\nPastikan kamu memilih .exe di folder utama game, bukan file setup/installer.")
-                        .setPositiveButton("OK", null)
-                        .show()
-                } else {
-                    Toast.makeText(this, "Terdeteksi: ${game.engine.label}", Toast.LENGTH_SHORT).show()
-                    openGame(game)
+                openGame(game)
+            }
+            ExeUnpacker.Kind.ENIGMA -> info(
+                "Dibungkus Enigma Virtual Box",
+                "Game ini dibungkus pakai Enigma Virtual Box. Format ini belum bisa dibongkar oleh PlayAll (direncanakan menyusul).",
+            )
+            ExeUnpacker.Kind.INNO -> info(
+                "Ini file installer",
+                "${exe.name} adalah installer (Inno Setup), bukan game-nya langsung. Format installer ini belum bisa dibongkar oleh PlayAll (direncanakan menyusul).",
+            )
+            ExeUnpacker.Kind.RAR -> info(
+                "Arsip RAR di dalam .exe",
+                "Game ini dibungkus sebagai RAR self-extract. Format ini belum bisa dibongkar oleh PlayAll. Coba buka ${exe.name} pakai aplikasi ZArchiver lalu ekstrak.",
+            )
+            ExeUnpacker.Kind.NONE -> showUnknown(exe.parentFile ?: exe)
+        }
+    }
+
+    private fun info(title: String, message: String) {
+        MaterialAlertDialogBuilder(this).setTitle(title).setMessage(message).setPositiveButton("OK", null).show()
+    }
+
+    private fun unpackExe(exe: File, analysis: ExeUnpacker.Analysis) {
+        val status = TextView(this).apply {
+            text = "Membongkar..."
+            setPadding(dp(24), dp(16), dp(24), dp(8))
+        }
+        val dialog = MaterialAlertDialogBuilder(this)
+            .setTitle("Membongkar ${exe.name}")
+            .setView(status)
+            .setCancelable(false)
+            .show()
+
+        executor.execute {
+            val result = runCatching {
+                // Coba bongkar di sebelah .exe; kalau folder itu tidak bisa ditulis, simpan di dalam aplikasi.
+                var dest = extractedFolderFor(exe)
+                var copied = false
+                if (!(dest.mkdirs() || dest.isDirectory) || !dest.canWrite()) {
+                    dest = File(GameLibrary.gamesDir(this), System.currentTimeMillis().toString(36))
+                    copied = true
+                }
+                try {
+                    ExeUnpacker.extract(exe, analysis, dest) { n ->
+                        runOnUiThread { status.text = "Membongkar... ($n file)" }
+                    }
+                } catch (e: Exception) {
+                    dest.deleteRecursively()
+                    throw e
+                }
+                detectAndAdd(dest, exe, dest.absolutePath, maxDepth = 5, copied = copied)
+                    ?: throw IllegalStateException("Sudah dibongkar ke ${dest.name}, tapi engine game-nya tetap tidak dikenali.")
+            }
+            runOnUiThread {
+                dialog.dismiss()
+                refresh()
+                result.onSuccess { g ->
+                    Toast.makeText(this, "Terdeteksi: ${g.engine.label}", Toast.LENGTH_SHORT).show()
+                    openGame(g)
+                }.onFailure { e ->
+                    info("Gagal membongkar", e.message ?: e.toString())
                 }
             }
         }

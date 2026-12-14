@@ -1,11 +1,16 @@
 package com.playall.launcher
 
 import android.annotation.SuppressLint
+import android.content.SharedPreferences
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.text.InputType
 import android.view.Gravity
+import android.view.KeyEvent
+import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.webkit.WebChromeClient
@@ -13,10 +18,11 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.SeekBar
+import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
@@ -24,6 +30,9 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.webkit.WebViewAssetLoader
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
+import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import org.json.JSONTokener
 import java.io.File
@@ -35,10 +44,22 @@ class GameActivity : AppCompatActivity() {
     }
 
     private lateinit var webView: WebView
+    private lateinit var controlsView: ControlsView
+    private lateinit var menuButton: TextView
+    private lateinit var editBar: LinearLayout
     private lateinit var game: Game
-    private val cheatLib: String by lazy {
-        assets.open("cheats.js").bufferedReader().use { it.readText() }
-    }
+    private lateinit var prefs: SharedPreferences
+
+    private val cheatLib: String by lazy { readAsset("cheats.js") }
+    private val patchLib: String by lazy { readAsset("patch.js") }
+
+    private var stretch: Boolean
+        get() = prefs.getBoolean("stretch", true)
+        set(v) = prefs.edit().putBoolean("stretch", v).apply()
+
+    private var controlsVisible: Boolean
+        get() = prefs.getBoolean("controls_visible", game.engine.hasCheats)
+        set(v) = prefs.edit().putBoolean("controls_visible", v).apply()
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -51,6 +72,7 @@ class GameActivity : AppCompatActivity() {
             return
         }
         game = loaded
+        prefs = getSharedPreferences("game_${game.id}", MODE_PRIVATE)
 
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         if (Build.VERSION.SDK_INT >= 28) {
@@ -67,6 +89,8 @@ class GameActivity : AppCompatActivity() {
 
         webView = WebView(this).apply {
             setBackgroundColor(Color.BLACK)
+            isFocusable = true
+            isFocusableInTouchMode = true
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true      // save game MV/MZ disimpan di localStorage
             settings.databaseEnabled = true
@@ -81,38 +105,268 @@ class GameActivity : AppCompatActivity() {
             webViewClient = object : WebViewClient() {
                 override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
                     assetLoader.shouldInterceptRequest(request.url)
+
+                override fun onPageFinished(view: WebView, url: String?) {
+                    super.onPageFinished(view, url)
+                    view.evaluateJavascript(patchScript(), null)
+                    view.evaluateJavascript("PlayAllPatch.setStretch($stretch)", null)
+                }
             }
+        }
+
+        // Perbaikan suara & layar penuh dipasang sejak awal halaman dimuat (kalau WebView mendukung).
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            try {
+                WebViewCompat.addDocumentStartJavaScript(webView, patchScript(), setOf(game.origin))
+            } catch (e: Exception) {
+                // abaikan, nanti tetap dipasang lewat onPageFinished
+            }
+        }
+
+        controlsView = ControlsView(this) { code, down -> sendKey(code, down) }.apply {
+            controls = ControlStore.load(this@GameActivity, game.id)
+            opacity = prefs.getFloat("opacity", 0.6f)
+            visibility = if (controlsVisible) View.VISIBLE else View.GONE
+            onEditTap = { editControl(it) }
+            onLayoutChanged = { saveControls() }
+        }
+
+        menuButton = TextView(this).apply {
+            text = "☰"
+            textSize = 20f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            alpha = 0.6f
+            background = GradientDrawable().apply {
+                cornerRadius = dp(10).toFloat()
+                setColor(0x99000000.toInt())
+            }
+            setOnClickListener { showMainMenu() }
+        }
+
+        editBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            visibility = View.GONE
+            background = GradientDrawable().apply {
+                cornerRadius = dp(12).toFloat()
+                setColor(0xCC000000.toInt())
+            }
+            setPadding(dp(8), dp(4), dp(8), dp(4))
+            addView(barButton("+ Tombol") { addButton() })
+            addView(barButton("Reset") { resetControls() })
+            addView(barButton("Selesai") { setEditMode(false) })
         }
 
         val root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
-        root.addView(webView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-
-        if (game.engine.hasCheats) {
-            val cheatButton = Button(this).apply {
-                text = "CHEAT"
-                textSize = 11f
-                alpha = 0.55f
-                setOnClickListener { showCheatMenu() }
-            }
-            root.addView(cheatButton, FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.TOP or Gravity.END,
-            ).apply { setMargins(0, dp(8), dp(8), 0) })
-        }
+        val match = ViewGroup.LayoutParams.MATCH_PARENT
+        val wrap = ViewGroup.LayoutParams.WRAP_CONTENT
+        root.addView(webView, FrameLayout.LayoutParams(match, match))
+        root.addView(controlsView, FrameLayout.LayoutParams(match, match))
+        root.addView(menuButton, FrameLayout.LayoutParams(dp(42), dp(42), Gravity.TOP or Gravity.END).apply {
+            setMargins(0, dp(8), dp(8), 0)
+        })
+        root.addView(editBar, FrameLayout.LayoutParams(wrap, wrap, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
+            setMargins(0, dp(8), 0, 0)
+        })
         setContentView(root)
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                MaterialAlertDialogBuilder(this@GameActivity)
-                    .setTitle("Keluar dari game?")
-                    .setMessage("Progres yang belum disimpan di dalam game akan hilang.")
-                    .setPositiveButton("Keluar") { _, _ -> finish() }
-                    .setNegativeButton("Lanjut main", null)
-                    .show()
+                if (controlsView.editMode) {
+                    setEditMode(false)
+                    return
+                }
+                confirmExit()
             }
         })
 
         webView.loadUrl("${game.origin}/index.html")
+        webView.requestFocus()
+    }
+
+    private fun patchScript() = "window.__PA_STRETCH = $stretch;\n$patchLib"
+
+    private fun readAsset(name: String) = assets.open(name).bufferedReader().use { it.readText() }
+
+    // ---------------- Tombol keyboard ke game ----------------
+
+    private fun sendKey(code: Int, down: Boolean) {
+        val now = SystemClock.uptimeMillis()
+        val action = if (down) KeyEvent.ACTION_DOWN else KeyEvent.ACTION_UP
+        val meta = if (code == KeyEvent.KEYCODE_SHIFT_LEFT && down) KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON else 0
+        if (!webView.hasFocus()) webView.requestFocus()
+        webView.dispatchKeyEvent(KeyEvent(now, now, action, code, 0, meta))
+    }
+
+    // ---------------- Menu utama ----------------
+
+    private fun showMainMenu() {
+        val items = mutableListOf<Pair<String, () -> Unit>>()
+        if (game.engine.hasCheats) items += "⚡ Cheat" to { showCheatMenu() }
+        items += (if (stretch) "🖥️ Layar: PENUH (ganti ke rasio asli)" else "🖥️ Layar: RASIO ASLI (ganti ke penuh)") to { toggleStretch() }
+        items += (if (controlsVisible) "🎮 Sembunyikan joystick & tombol" else "🎮 Tampilkan joystick & tombol") to { toggleControls() }
+        items += "✏️ Edit tombol" to { setEditMode(true) }
+        items += "🔆 Transparansi tombol" to { askOpacity() }
+        items += "🚪 Keluar game" to { confirmExit() }
+
+        MaterialAlertDialogBuilder(this)
+            .setTitle(game.name)
+            .setItems(items.map { it.first }.toTypedArray()) { _, which -> items[which].second() }
+            .setNegativeButton("Tutup", null)
+            .show()
+    }
+
+    private fun toggleStretch() {
+        stretch = !stretch
+        webView.evaluateJavascript("window.PlayAllPatch && PlayAllPatch.setStretch($stretch)", null)
+        toast(if (stretch) "Layar penuh" else "Rasio asli")
+    }
+
+    private fun toggleControls() {
+        controlsVisible = !controlsVisible
+        controlsView.releaseAll()
+        controlsView.visibility = if (controlsVisible) View.VISIBLE else View.GONE
+    }
+
+    private fun confirmExit() {
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Keluar dari game?")
+            .setMessage("Progres yang belum disimpan di dalam game akan hilang.")
+            .setPositiveButton("Keluar") { _, _ -> finish() }
+            .setNegativeButton("Lanjut main", null)
+            .show()
+    }
+
+    // ---------------- Edit tombol ----------------
+
+    private fun setEditMode(on: Boolean) {
+        if (on && !controlsVisible) toggleControls()
+        controlsView.editMode = on
+        editBar.visibility = if (on) View.VISIBLE else View.GONE
+        menuButton.visibility = if (on) View.GONE else View.VISIBLE
+        if (!on) {
+            saveControls()
+            toast("Susunan tombol disimpan")
+        }
+    }
+
+    private fun saveControls() = ControlStore.save(this, game.id, controlsView.controls)
+
+    private fun editControl(c: Ctrl) {
+        if (c.isJoystick) {
+            val options = arrayOf("Perbesar", "Perkecil", "Hapus joystick")
+            MaterialAlertDialogBuilder(this)
+                .setTitle("Joystick")
+                .setItems(options) { _, which ->
+                    when (which) {
+                        0 -> c.size = (c.size + 8f).coerceAtMost(130f)
+                        1 -> c.size = (c.size - 8f).coerceAtLeast(35f)
+                        2 -> controlsView.controls.remove(c)
+                    }
+                    controlsView.invalidate()
+                    saveControls()
+                }
+                .show()
+            return
+        }
+        val options = arrayOf(
+            "Ganti fungsi tombol (sekarang: ${ControlStore.keyName(c.key)})",
+            "Ganti tulisan (sekarang: ${c.label})",
+            "Perbesar",
+            "Perkecil",
+            "Hapus tombol",
+        )
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Tombol ${c.label}")
+            .setItems(options) { _, which ->
+                when (which) {
+                    0 -> pickKey { code, name ->
+                        c.key = code
+                        if (c.label.isBlank()) c.label = name.substringBefore(' ')
+                        controlsView.invalidate()
+                        saveControls()
+                    }
+                    1 -> askText("Tulisan tombol", "Maksimal 6 huruf", c.label, false) { t ->
+                        c.label = t.take(6)
+                        controlsView.invalidate()
+                        saveControls()
+                    }
+                    2 -> c.size = (c.size + 5f).coerceAtMost(80f)
+                    3 -> c.size = (c.size - 5f).coerceAtLeast(16f)
+                    4 -> controlsView.controls.remove(c)
+                }
+                controlsView.invalidate()
+                saveControls()
+            }
+            .show()
+    }
+
+    private fun pickKey(onPicked: (Int, String) -> Unit) {
+        val names = ControlStore.KEYS.map { it.first }.toTypedArray()
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Pilih fungsi tombol")
+            .setItems(names) { _, which ->
+                val (name, code) = ControlStore.KEYS[which]
+                onPicked(code, name)
+            }
+            .show()
+    }
+
+    private fun addButton() {
+        pickKey { code, name ->
+            val label = name.substringBefore(' ').take(6)
+            controlsView.controls.add(Ctrl(Ctrl.TYPE_BUTTON, label, code, 0.5f, 0.5f, 28f))
+            if (controlsView.controls.none { it.isJoystick }) {
+                controlsView.controls.add(0, ControlStore.defaults().first())
+            }
+            controlsView.invalidate()
+            saveControls()
+            toast("Tombol \"$label\" ditambahkan di tengah. Geser ke posisi yang kamu mau.")
+        }
+    }
+
+    private fun resetControls() {
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Reset tombol?")
+            .setMessage("Susunan tombol kembali ke bawaan.")
+            .setPositiveButton("Reset") { _, _ ->
+                controlsView.controls = ControlStore.defaults()
+                saveControls()
+            }
+            .setNegativeButton("Batal", null)
+            .show()
+    }
+
+    private fun askOpacity() {
+        val bar = SeekBar(this).apply {
+            max = 90
+            progress = ((controlsView.opacity - 0.1f) * 100).toInt()
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(s: SeekBar, p: Int, fromUser: Boolean) {
+                    controlsView.opacity = 0.1f + p / 100f
+                }
+                override fun onStartTrackingTouch(s: SeekBar) {}
+                override fun onStopTrackingTouch(s: SeekBar) {}
+            })
+        }
+        val box = LinearLayout(this).apply {
+            setPadding(dp(24), dp(16), dp(24), 0)
+            addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Transparansi tombol")
+            .setView(box)
+            .setPositiveButton("OK") { _, _ -> prefs.edit().putFloat("opacity", controlsView.opacity).apply() }
+            .show()
+    }
+
+    private fun barButton(label: String, onClick: () -> Unit) = MaterialButton(this).apply {
+        text = label
+        textSize = 12f
+        setOnClickListener { onClick() }
+        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            setMargins(dp(4), 0, dp(4), 0)
+        }
     }
 
     // ---------------- Cheat ----------------
@@ -220,12 +474,19 @@ class GameActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
-        if (::webView.isInitialized) webView.onPause()
+        if (::webView.isInitialized) {
+            controlsView.releaseAll()
+            webView.evaluateJavascript("window.PlayAllPatch && PlayAllPatch.pause()", null)
+            webView.onPause()
+        }
     }
 
     override fun onResume() {
         super.onResume()
-        if (::webView.isInitialized) webView.onResume()
+        if (::webView.isInitialized) {
+            webView.onResume()
+            webView.evaluateJavascript("window.PlayAllPatch && PlayAllPatch.resume()", null)
+        }
     }
 
     override fun onDestroy() {
