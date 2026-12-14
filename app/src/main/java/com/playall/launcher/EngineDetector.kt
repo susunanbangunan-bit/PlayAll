@@ -10,9 +10,9 @@ import java.io.File
  */
 object EngineDetector {
 
-    fun detect(base: File): Pair<Engine, File> {
+    fun detect(base: File, maxDepth: Int = 5): Pair<Engine, File> {
         var level = listOf(base)
-        repeat(5) {
+        repeat(maxDepth) {
             for (dir in level) {
                 val engine = check(dir)
                 if (engine != null) return engine to dir

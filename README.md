@@ -57,10 +57,14 @@ Setiap kali push, APK baru otomatis dibuild. APK baru bisa langsung di-install m
 
 ## Cara main
 
-1. Salin game PC ke HP/tablet (bentuk folder atau ZIP).
-2. Buka PlayAll, tekan **+ Folder** atau **+ ZIP**.
-3. Tunggu proses salin selesai, lalu tekan nama game untuk main.
-4. Tekan lama nama game untuk ganti nama atau menghapusnya.
+1. Salin folder game PC ke HP/tablet, apa adanya (tidak perlu diubah).
+2. Buka PlayAll, tekan **🎮 Pilih game (.exe)**.
+   Pertama kali, aplikasi akan meminta izin **Akses semua file**. Nyalakan izinnya, lalu kembali ke aplikasi.
+3. Masuk ke folder game dan pilih file `.exe`-nya (misalnya `Game.exe`).
+4. PlayAll langsung mengenali engine-nya dan menjalankan game **dari folder aslinya, tanpa menyalin file**.
+   Game juga otomatis masuk daftar, jadi lain kali cukup ketuk namanya.
+5. Masih punya game berbentuk ZIP? Pilih file `.zip` di penjelajah yang sama. ZIP tetap perlu diekstrak sekali.
+6. Tekan lama nama game untuk ganti nama atau menghapusnya dari daftar. Folder aslinya tidak ikut terhapus.
 
 ## Menu cheat (RPG Maker MV/MZ)
 

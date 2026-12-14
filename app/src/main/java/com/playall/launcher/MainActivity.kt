@@ -2,6 +2,7 @@ package com.playall.launcher
 
 import android.content.Intent
 import android.graphics.Color
+import android.net.Uri
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
@@ -28,12 +29,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var adapter: GameAdapter
     private lateinit var emptyText: TextView
 
-    private val pickFolder = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-        if (uri != null) runImport { it.fromTree(uri) }
-    }
-
-    private val pickZip = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) runImport { it.fromZip(uri) }
+    private val browse = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+        val path = res.data?.getStringExtra(FileBrowserActivity.EXTRA_PATH)
+        if (res.resultCode == RESULT_OK && path != null) onFilePicked(File(path))
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -58,7 +56,7 @@ class MainActivity : AppCompatActivity() {
         })
 
         emptyText = TextView(this).apply {
-            text = "Belum ada game.\n\nTekan \"+ Folder\" untuk memilih folder game,\natau \"+ ZIP\" untuk file game berbentuk ZIP.\n\nGame yang sudah bisa dimainkan:\nRPG Maker MV, RPG Maker MZ, dan game HTML5."
+            text = "Belum ada game.\n\nTekan \"Pilih game (.exe)\" lalu pilih file .exe di folder game.\nGame langsung jalan dari foldernya, tanpa disalin.\n\nSudah bisa dimainkan:\nRPG Maker MV, RPG Maker MZ, dan game HTML5."
             textSize = 15f
             gravity = Gravity.CENTER
             setTextColor(0xFFB0B0C0.toInt())
@@ -82,19 +80,84 @@ class MainActivity : AppCompatActivity() {
             setPadding(0, dp(12), 0, 0)
         }
         buttons.addView(MaterialButton(this).apply {
-            text = "+ Folder"
-            setOnClickListener { pickFolder.launch(null) }
-        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) })
-        buttons.addView(MaterialButton(this).apply {
-            text = "+ ZIP"
-            setOnClickListener {
-                pickZip.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream"))
-            }
-        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(6) })
+            text = "🎮  Pilih game (.exe)"
+            textSize = 16f
+            setOnClickListener { openBrowser() }
+        }, LinearLayout.LayoutParams(0, dp(56), 1f))
         root.addView(buttons)
 
         setContentView(root)
         refresh()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (::adapter.isInitialized) refresh()
+    }
+
+    // ---------------- Pilih .exe, langsung jalan ----------------
+
+    private fun openBrowser() {
+        if (!StorageAccess.has(this)) {
+            MaterialAlertDialogBuilder(this)
+                .setTitle("Izinkan akses file")
+                .setMessage("Supaya game bisa langsung dibaca dari foldernya (tanpa disalin), PlayAll butuh izin \"Akses semua file\".\n\nNyalakan izinnya, lalu kembali ke sini dan tekan tombolnya lagi.")
+                .setPositiveButton("Buka pengaturan") { _, _ -> StorageAccess.request(this) }
+                .setNegativeButton("Batal", null)
+                .show()
+            return
+        }
+        browse.launch(Intent(this, FileBrowserActivity::class.java))
+    }
+
+    private fun onFilePicked(file: File) {
+        if (file.extension.equals("zip", ignoreCase = true)) {
+            runImport { it.fromZip(Uri.fromFile(file), file.nameWithoutExtension) }
+            return
+        }
+        val folder = file.parentFile ?: return
+        executor.execute {
+            val folderPath = folder.absolutePath
+            val existing = GameLibrary.all(this).firstOrNull {
+                !it.copied && (it.dir == folderPath || it.dir.startsWith("$folderPath/"))
+            }
+            val game: Game? = existing ?: run {
+                // Hanya cek folder .exe dan 1 tingkat di bawahnya (misalnya www/), jadi cepat.
+                val (engine, root) = EngineDetector.detect(folder, maxDepth = 2)
+                if (engine == Engine.UNKNOWN) {
+                    null
+                } else {
+                    val title = EngineDetector.readTitle(engine, root) ?: niceName(file, folder)
+                    Game(
+                        id = System.currentTimeMillis().toString(36),
+                        name = title,
+                        engine = engine,
+                        dir = root.absolutePath,
+                        baseDir = folderPath,
+                        copied = false,
+                    ).also { GameLibrary.add(this, it) }
+                }
+            }
+            runOnUiThread {
+                refresh()
+                if (game == null) {
+                    MaterialAlertDialogBuilder(this)
+                        .setTitle("Engine tidak dikenali")
+                        .setMessage("File di folder \"${folder.name}\" tidak cocok dengan engine yang dikenal (RPG Maker, Ren'Py, Godot, HTML5).\n\nPastikan kamu memilih .exe di folder utama game, bukan file setup/installer.")
+                        .setPositiveButton("OK", null)
+                        .show()
+                } else {
+                    Toast.makeText(this, "Terdeteksi: ${game.engine.label}", Toast.LENGTH_SHORT).show()
+                    openGame(game)
+                }
+            }
+        }
+    }
+
+    private fun niceName(file: File, folder: File): String {
+        val base = file.nameWithoutExtension
+        val generic = setOf("game", "rpg_rt", "index", "nw", "start", "play", "launcher")
+        return if (base.lowercase() in generic) folder.name else base
     }
 
     private fun refresh() {
@@ -150,10 +213,13 @@ class MainActivity : AppCompatActivity() {
     private fun confirmDelete(game: Game) {
         MaterialAlertDialogBuilder(this)
             .setTitle("Hapus ${game.name}?")
-            .setMessage("File game dan save game-nya di aplikasi ini akan dihapus. File asli di penyimpananmu tidak ikut terhapus.")
+            .setMessage(
+                if (game.copied) "File game hasil ekstrak ZIP dan save game-nya di aplikasi ini akan dihapus."
+                else "Game hanya dihapus dari daftar. Folder game aslimu TIDAK dihapus. (Save game MV/MZ di aplikasi ikut terhapus.)"
+            )
             .setPositiveButton("Hapus") { _, _ ->
                 executor.execute {
-                    File(game.baseDir).deleteRecursively()
+                    if (game.copied) File(game.baseDir).deleteRecursively()
                     GameLibrary.remove(this, game.id)
                     runOnUiThread {
                         WebStorage.getInstance().deleteOrigin(game.origin)

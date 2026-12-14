@@ -65,8 +65,8 @@ class Importer(context: Context, private val onProgress: (Int) -> Unit) {
 
     // ---------- Dari ZIP ----------
 
-    fun fromZip(uri: Uri): Game {
-        val display = queryName(uri) ?: "game.zip"
+    fun fromZip(uri: Uri, nameOverride: String? = null): Game {
+        val display = nameOverride ?: queryName(uri) ?: "game.zip"
         val (id, base) = newBase()
         // Banyak game Jepang memakai nama file Shift_JIS di dalam ZIP.
         val charsets = listOf("UTF-8", "Shift_JIS", "windows-1252")
@@ -120,7 +120,7 @@ class Importer(context: Context, private val onProgress: (Int) -> Unit) {
         }
     }
 
-    private fun queryName(uri: Uri): String? =
+    private fun queryName(uri: Uri): String? = if (uri.scheme == "file") uri.lastPathSegment else
         ctx.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
             if (c.moveToFirst()) c.getString(0) else null
         }

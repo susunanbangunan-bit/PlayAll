@@ -24,8 +24,10 @@ data class Game(
     val engine: Engine,
     /** Folder yang berisi file utama game (misalnya folder "www" untuk MV). */
     val dir: String,
-    /** Folder hasil impor (dihapus seluruhnya saat game dihapus). */
+    /** Folder hasil impor (dihapus seluruhnya saat game dihapus, kalau copied = true). */
     val baseDir: String,
+    /** false = game dibaca langsung dari folder aslinya (tidak disalin, tidak pernah dihapus). */
+    val copied: Boolean = true,
 ) {
     /** Tiap game punya domain sendiri, jadi save (localStorage) tidak saling tabrakan. */
     val host: String get() = "g$id.appassets.androidplatform.net"
@@ -37,6 +39,7 @@ data class Game(
         .put("engine", engine.name)
         .put("dir", dir)
         .put("baseDir", baseDir)
+        .put("copied", copied)
 
     companion object {
         fun fromJson(o: JSONObject): Game = Game(
@@ -45,6 +48,7 @@ data class Game(
             engine = runCatching { Engine.valueOf(o.optString("engine")) }.getOrDefault(Engine.UNKNOWN),
             dir = o.getString("dir"),
             baseDir = o.optString("baseDir", o.getString("dir")),
+            copied = o.optBoolean("copied", true),
         )
     }
 }
