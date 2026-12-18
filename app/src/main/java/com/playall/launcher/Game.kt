@@ -34,6 +34,8 @@ data class Game(
     val copied: Boolean = true,
     /** File .exe game (dipakai untuk menjalankan lewat core Windows). */
     val exe: String = "",
+    /** Kapan terakhir dimainkan (ms), 0 = belum pernah. */
+    val lastPlayed: Long = 0L,
 ) {
     /** Tiap game punya domain sendiri, jadi save (localStorage) tidak saling tabrakan. */
     val host: String get() = "g$id.appassets.androidplatform.net"
@@ -47,6 +49,7 @@ data class Game(
         .put("baseDir", baseDir)
         .put("copied", copied)
         .put("exe", exe)
+        .put("lastPlayed", lastPlayed)
 
     companion object {
         fun fromJson(o: JSONObject): Game = Game(
@@ -57,6 +60,7 @@ data class Game(
             baseDir = o.optString("baseDir", o.getString("dir")),
             copied = o.optBoolean("copied", true),
             exe = o.optString("exe", ""),
+            lastPlayed = o.optLong("lastPlayed", 0L),
         )
     }
 }

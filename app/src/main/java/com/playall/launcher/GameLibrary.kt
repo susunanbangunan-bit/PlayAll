@@ -49,5 +49,11 @@ object GameLibrary {
         saveAll(ctx, all(ctx).map { if (it.id == id) it.copy(name = newName) else it })
     }
 
+    @Synchronized
+    fun touch(ctx: Context, id: String) {
+        val now = System.currentTimeMillis()
+        saveAll(ctx, all(ctx).map { if (it.id == id) it.copy(lastPlayed = now) else it })
+    }
+
     fun get(ctx: Context, id: String): Game? = all(ctx).firstOrNull { it.id == id }
 }

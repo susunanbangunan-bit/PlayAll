@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="Theme.PlayAll" parent="Theme.Material3.Dark.NoActionBar">
-        <item name="colorPrimary">#7C6CF2</item>
+        <item name="colorPrimary">#2F6FE0</item>
         <item name="colorOnPrimary">#FFFFFF</item>
-        <item name="android:windowBackground">#121218</item>
-        <item name="android:statusBarColor">#121218</item>
-        <item name="android:navigationBarColor">#121218</item>
+        <item name="android:windowBackground">#0B0C10</item>
+        <item name="android:statusBarColor">#0B0C10</item>
+        <item name="android:navigationBarColor">#0B0C10</item>
     </style>
 
     <style name="Theme.PlayAll.Game" parent="Theme.PlayAll">

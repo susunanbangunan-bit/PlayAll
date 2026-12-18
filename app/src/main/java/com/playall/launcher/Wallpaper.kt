@@ -12,6 +12,7 @@ object Wallpaper {
     data class Preset(val name: String, val top: Int, val bottom: Int)
 
     val PRESETS = listOf(
+        Preset("Gelap konsol", 0xFF141822.toInt(), 0xFF0B0C10.toInt()),
         Preset("Ungu malam", 0xFF2A1B5C.toInt(), 0xFF0D0D1A.toInt()),
         Preset("Biru laut", 0xFF0B3D91.toInt(), 0xFF06122B.toInt()),
         Preset("Merah senja", 0xFF7A1F3D.toInt(), 0xFF1A0A12.toInt()),

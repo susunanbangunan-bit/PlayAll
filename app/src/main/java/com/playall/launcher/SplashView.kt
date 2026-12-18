@@ -44,7 +44,7 @@ class SplashView(context: Context, private val onDone: () -> Unit) : FrameLayout
     private val tagline = TextView(context).apply {
         text = "GAME LAUNCHER"
         textSize = 12f
-        setTextColor(0xFFB9B0FF.toInt())
+        setTextColor(0xFF8FC8FF.toInt())
         letterSpacing = 0.4f
         gravity = Gravity.CENTER
         alpha = 0f
@@ -56,7 +56,7 @@ class SplashView(context: Context, private val onDone: () -> Unit) : FrameLayout
     private val barFill = View(context).apply {
         background = GradientDrawable(
             GradientDrawable.Orientation.LEFT_RIGHT,
-            intArrayOf(0xFF7C6CF2.toInt(), 0xFF4FD1FF.toInt()),
+            intArrayOf(0xFF2F6FE0.toInt(), 0xFF35B6F0.toInt()),
         ).apply { cornerRadius = 4 * d }
         scaleX = 0f
         pivotX = 0f
@@ -66,7 +66,7 @@ class SplashView(context: Context, private val onDone: () -> Unit) : FrameLayout
     init {
         background = GradientDrawable(
             GradientDrawable.Orientation.TOP_BOTTOM,
-            intArrayOf(0xFF1B1240.toInt(), 0xFF07070D.toInt()),
+            intArrayOf(0xFF101826.toInt(), 0xFF07080C.toInt()),
         )
         isClickable = true
         setOnClickListener { finish() }
@@ -97,7 +97,7 @@ class SplashView(context: Context, private val onDone: () -> Unit) : FrameLayout
     private fun ring() = View(context).apply {
         background = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
-            setStroke((3 * d).toInt(), 0xFF7C6CF2.toInt())
+            setStroke((3 * d).toInt(), 0xFF2F6FE0.toInt())
         }
         alpha = 0f
     }

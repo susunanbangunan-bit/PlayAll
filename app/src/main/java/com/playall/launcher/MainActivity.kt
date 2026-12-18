@@ -1,6 +1,14 @@
 package com.playall.launcher
 
 import android.content.Intent
+import androidx.recyclerview.widget.LinearLayoutManager
+import android.widget.ScrollView
+import android.widget.HorizontalScrollView
+import android.text.format.DateUtils
+import android.text.TextUtils
+import android.os.Build
+import android.graphics.Shader
+import android.graphics.RenderEffect
 import android.content.res.Configuration
 import android.graphics.Color
 import android.net.Uri
@@ -51,75 +59,75 @@ class MainActivity : AppCompatActivity() {
     }
 
     private lateinit var wallpaperView: ImageView
+    private lateinit var backdropView: ImageView
     private lateinit var grid: RecyclerView
+    private lateinit var recentAdapter: GameAdapter
+    private lateinit var allAdapter: GameAdapter
+    private lateinit var homePage: View
+    private lateinit var libraryPage: View
+    private lateinit var homeContent: View
+    private lateinit var heroTitle: TextView
+    private lateinit var heroMeta: TextView
+    private lateinit var chipRow: LinearLayout
+    private val tabViews = mutableListOf<TextView>()
+    private var currentTab = 0
+    private var selectedGame: Game? = null
+    private var currentFilter = "all"
+
+    private val engineFilters = listOf(
+        "all" to "Semua",
+        "rpgm" to "RPG Maker",
+        "pc" to "PC / Windows",
+        "html" to "HTML5",
+        "renpy" to "Ren'Py",
+        "other" to "Lainnya",
+    )
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.statusBarColor = 0xFF0B0C10.toInt()
+        window.navigationBarColor = 0xFF0B0C10.toInt()
 
         wallpaperView = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
         Wallpaper.apply(this, wallpaperView)
-        val dim = View(this).apply { setBackgroundColor(0x66000000) }
+        backdropView = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            alpha = 0f
+            if (Build.VERSION.SDK_INT >= 31) {
+                setRenderEffect(RenderEffect.createBlurEffect(60f, 60f, Shader.TileMode.CLAMP))
+            }
+        }
+        val shade = View(this).apply {
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(0x660B0C10, 0xCC0B0C10.toInt(), 0xF20B0C10.toInt()),
+            )
+        }
 
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), dp(20), dp(14), dp(14))
+            setPadding(dp(16), dp(14), dp(16), 0)
         }
+        content.addView(buildTopBar())
 
-        // Baris judul + tombol pengaturan
-        val header = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        header.addView(ImageView(this).apply { setImageResource(R.drawable.playall_logo) }, LinearLayout.LayoutParams(dp(36), dp(36)))
-        header.addView(TextView(this).apply {
-            text = "PlayAll"
-            textSize = 26f
-            setTypeface(typeface, Typeface.BOLD)
-            setTextColor(Color.WHITE)
-            setPadding(dp(10), 0, 0, 0)
-        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        header.addView(TextView(this).apply {
-            text = "⚙"
-            textSize = 22f
-            gravity = Gravity.CENTER
-            setTextColor(Color.WHITE)
-            setOnClickListener { showSettings() }
-        }, LinearLayout.LayoutParams(dp(44), dp(44)))
-        content.addView(header)
-        content.addView(View(this), LinearLayout.LayoutParams(1, dp(12)))
+        adapter = GameAdapter(this, onClick = { openGame(it) }, onLongClick = ::showGameOptions)
+        recentAdapter = GameAdapter(this, fixedWidthDp = 118, onClick = ::onHomeCardClick, onLongClick = ::showGameOptions)
+        allAdapter = GameAdapter(this, fixedWidthDp = 104, onClick = ::onHomeCardClick, onLongClick = ::showGameOptions)
 
-        emptyText = TextView(this).apply {
-            text = "Belum ada game.\n\nTekan \"Pilih game (.exe)\" lalu pilih file .exe di folder game.\nGame langsung jalan dari foldernya, tanpa disalin.\n\nSudah bisa dimainkan:\nRPG Maker MV, RPG Maker MZ, dan game HTML5." +
-                if (WindowsCores.available) "\nGame PC (.exe) lain dijalankan lewat core Windows." else ""
-            textSize = 15f
-            gravity = Gravity.CENTER
-            setTextColor(0xFFD0D0E0.toInt())
-            setShadowLayer(4f, 0f, 1f, Color.BLACK)
-        }
+        homePage = buildHomePage()
+        libraryPage = buildLibraryPage()
+        val pages = FrameLayout(this)
+        pages.addView(homePage, FrameLayout.LayoutParams(-1, -1))
+        pages.addView(libraryPage, FrameLayout.LayoutParams(-1, -1))
+        content.addView(pages, LinearLayout.LayoutParams(-1, 0, 1f))
 
-        adapter = GameAdapter(this, onClick = ::openGame, onLongClick = ::showGameOptions)
-        grid = RecyclerView(this).apply {
-            layoutManager = GridLayoutManager(this@MainActivity, spanCount())
-            adapter = this@MainActivity.adapter
-            clipToPadding = false
-        }
-
-        val listArea = FrameLayout(this)
-        listArea.addView(grid, FrameLayout.LayoutParams(-1, -1))
-        listArea.addView(emptyText, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER))
-        content.addView(listArea, LinearLayout.LayoutParams(-1, 0, 1f))
-
-        content.addView(MaterialButton(this).apply {
-            text = "🎮  Pilih game (.exe)"
-            textSize = 16f
-            setOnClickListener { openBrowser() }
-        }, LinearLayout.LayoutParams(-1, dp(56)).apply { topMargin = dp(10) })
-
-        val root = FrameLayout(this)
+        val root = FrameLayout(this).apply { setBackgroundColor(0xFF0B0C10.toInt()) }
         root.addView(wallpaperView, FrameLayout.LayoutParams(-1, -1))
-        root.addView(dim, FrameLayout.LayoutParams(-1, -1))
+        root.addView(backdropView, FrameLayout.LayoutParams(-1, -1))
+        root.addView(shade, FrameLayout.LayoutParams(-1, -1))
         root.addView(content, FrameLayout.LayoutParams(-1, -1))
         setContentView(root)
+        showTab(0)
         refresh()
 
         // Animasi pembuka (hanya saat aplikasi baru dibuka)
@@ -134,14 +142,292 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    // ---------------- Tampilan ----------------
+
+    private fun buildTopBar(): View {
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        bar.addView(ImageView(this).apply { setImageResource(R.drawable.playall_logo) }, LinearLayout.LayoutParams(dp(30), dp(30)))
+        bar.addView(TextView(this).apply {
+            text = "PlayAll"
+            textSize = 19f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            setPadding(dp(8), 0, dp(18), 0)
+        })
+        for ((i, label) in listOf("Beranda", "Pustaka").withIndex()) {
+            val tab = TextView(this).apply {
+                text = label
+                textSize = 15f
+                gravity = Gravity.CENTER
+                setPadding(dp(14), dp(6), dp(14), dp(6))
+                setOnClickListener { showTab(i) }
+            }
+            tabViews += tab
+            bar.addView(tab)
+        }
+        bar.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+        bar.addView(circleButton("＋", accent = true) { openBrowser() }, LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginEnd = dp(8) })
+        bar.addView(circleButton("⚙", accent = false) { showSettings() }, LinearLayout.LayoutParams(dp(40), dp(40)))
+        return bar
+    }
+
+    private fun circleButton(label: String, accent: Boolean, onClick: () -> Unit) = TextView(this).apply {
+        text = label
+        textSize = 18f
+        gravity = Gravity.CENTER
+        setTextColor(Color.WHITE)
+        background = if (accent) {
+            GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(GameAdapter.ACCENT, GameAdapter.ACCENT_LIGHT)).apply {
+                shape = GradientDrawable.OVAL
+            }
+        } else {
+            GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(0x33FFFFFF)
+            }
+        }
+        setOnClickListener { onClick() }
+    }
+
+    private fun pill(label: String, primary: Boolean, onClick: () -> Unit) = TextView(this).apply {
+        text = label
+        textSize = 15f
+        setTypeface(typeface, Typeface.BOLD)
+        gravity = Gravity.CENTER
+        setTextColor(Color.WHITE)
+        setPadding(dp(26), 0, dp(26), 0)
+        background = if (primary) {
+            GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(GameAdapter.ACCENT, GameAdapter.ACCENT_LIGHT)).apply {
+                cornerRadius = dp(24).toFloat()
+            }
+        } else {
+            GradientDrawable().apply {
+                cornerRadius = dp(24).toFloat()
+                setColor(0x33FFFFFF)
+            }
+        }
+        setOnClickListener { onClick() }
+    }
+
+    private fun sectionTitle(text: String, action: String?, onAction: (() -> Unit)?): View {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(18), 0, dp(4))
+        }
+        row.addView(TextView(this).apply {
+            this.text = text
+            textSize = 16f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(Color.WHITE)
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        if (action != null && onAction != null) {
+            row.addView(TextView(this).apply {
+                this.text = action
+                textSize = 13f
+                setTextColor(GameAdapter.ACCENT_LIGHT)
+                setOnClickListener { onAction() }
+            })
+        }
+        return row
+    }
+
+    private fun horizontalRow(a: GameAdapter) = RecyclerView(this).apply {
+        layoutManager = LinearLayoutManager(this@MainActivity, LinearLayoutManager.HORIZONTAL, false)
+        adapter = a
+        clipToPadding = false
+        clipChildren = false
+        setPadding(0, dp(4), dp(16), dp(4))
+        overScrollMode = View.OVER_SCROLL_NEVER
+    }
+
+    private fun buildHomePage(): View {
+        val column = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(4), dp(18), 0, dp(24))
+            clipChildren = false
+        }
+
+        // Bagian utama: game yang sedang dipilih
+        heroTitle = TextView(this).apply {
+            textSize = 30f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            maxLines = 2
+            ellipsize = TextUtils.TruncateAt.END
+            setShadowLayer(8f, 0f, 2f, Color.BLACK)
+        }
+        heroMeta = TextView(this).apply {
+            textSize = 13f
+            setTextColor(0xFFB8BCC8.toInt())
+            setPadding(0, dp(6), 0, dp(14))
+        }
+        val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        actions.addView(pill("▶  MAIN", primary = true) { selectedGame?.let { openGame(it) } }, LinearLayout.LayoutParams(-2, dp(46)))
+        actions.addView(pill("•••", primary = false) { selectedGame?.let { showGameOptions(it) } },
+            LinearLayout.LayoutParams(-2, dp(46)).apply { marginStart = dp(10) })
+
+        val hero = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        hero.addView(heroTitle)
+        hero.addView(heroMeta)
+        hero.addView(actions)
+
+        val rows = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            clipChildren = false
+        }
+        rows.addView(hero)
+        rows.addView(sectionTitle("Terakhir dimainkan", "Lihat semua ›") { showTab(1) })
+        rows.addView(horizontalRow(recentAdapter))
+        rows.addView(sectionTitle("Semua game", null, null))
+        rows.addView(horizontalRow(allAdapter))
+        homeContent = rows
+
+        // Tampilan kosong
+        emptyText = TextView(this).apply {
+            text = "Belum ada game\n\nTekan ＋ lalu pilih file .exe di folder game.\nGame langsung jalan dari foldernya, tanpa disalin." +
+                if (WindowsCores.available) "\n\nRPG Maker MV/MZ & HTML5 jalan langsung.\nGame PC (.exe) lain jalan lewat core Windows." else ""
+            textSize = 15f
+            gravity = Gravity.CENTER
+            setTextColor(0xFFD0D3DC.toInt())
+            setPadding(0, dp(40), 0, dp(20))
+        }
+        val emptyBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            addView(emptyText)
+            addView(pill("＋  Tambah game", primary = true) { openBrowser() }, LinearLayout.LayoutParams(-2, dp(48)))
+        }
+        emptyText.tag = emptyBox
+
+        column.addView(rows)
+        column.addView(emptyBox)
+        return ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            addView(column)
+        }
+    }
+
+    private fun buildLibraryPage(): View {
+        val page = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        chipRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(12), 0, dp(6))
+        }
+        page.addView(HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(chipRow)
+        })
+        grid = RecyclerView(this).apply {
+            layoutManager = GridLayoutManager(this@MainActivity, spanCount())
+            adapter = this@MainActivity.adapter
+            clipToPadding = false
+            setPadding(0, 0, 0, dp(24))
+        }
+        page.addView(grid, LinearLayout.LayoutParams(-1, 0, 1f))
+        renderChips()
+        return page
+    }
+
+    private fun renderChips() {
+        chipRow.removeAllViews()
+        for ((key, label) in engineFilters) {
+            val on = key == currentFilter
+            chipRow.addView(TextView(this).apply {
+                text = label
+                textSize = 13f
+                setTextColor(if (on) Color.WHITE else 0xFFB8BCC8.toInt())
+                setTypeface(typeface, if (on) Typeface.BOLD else Typeface.NORMAL)
+                setPadding(dp(14), dp(7), dp(14), dp(7))
+                background = if (on) {
+                    GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(GameAdapter.ACCENT, GameAdapter.ACCENT_LIGHT)).apply {
+                        cornerRadius = dp(18).toFloat()
+                    }
+                } else {
+                    GradientDrawable().apply {
+                        cornerRadius = dp(18).toFloat()
+                        setColor(0x22FFFFFF)
+                    }
+                }
+                setOnClickListener {
+                    currentFilter = key
+                    renderChips()
+                    refresh()
+                }
+            }, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(8) })
+        }
+    }
+
+    private fun showTab(index: Int) {
+        currentTab = index
+        tabViews.forEachIndexed { i, tab ->
+            val on = i == index
+            tab.setTextColor(if (on) Color.WHITE else 0xFF8C90A0.toInt())
+            tab.setTypeface(null, if (on) Typeface.BOLD else Typeface.NORMAL)
+            tab.background = if (on) GradientDrawable().apply {
+                cornerRadius = dp(16).toFloat()
+                setColor(0x26FFFFFF)
+            } else null
+        }
+        val show = if (index == 0) homePage else libraryPage
+        val hide = if (index == 0) libraryPage else homePage
+        hide.visibility = View.GONE
+        show.alpha = 0f
+        show.visibility = View.VISIBLE
+        show.animate().alpha(1f).setDuration(180).start()
+    }
+
+    private fun onHomeCardClick(game: Game) {
+        if (selectedGame?.id == game.id) openGame(game) else selectGame(game)
+    }
+
+    /** Pilih game: tampil besar di atas + latar belakang ikut berganti. */
+    private fun selectGame(game: Game?) {
+        selectedGame = game
+        recentAdapter.selectedId = game?.id
+        allAdapter.selectedId = game?.id
+        if (game == null) {
+            backdropView.animate().alpha(0f).setDuration(300).start()
+            return
+        }
+        heroTitle.text = game.name
+        val playable = game.engine.isNative || WindowsCores.available
+        val last = if (game.lastPlayed > 0) {
+            "Terakhir dimainkan " + DateUtils.getRelativeTimeSpanString(game.lastPlayed, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS)
+        } else "Belum pernah dimainkan"
+        val how = when {
+            game.engine.isNative -> "Native"
+            playable -> "Core Windows"
+            else -> "Belum didukung"
+        }
+        heroMeta.text = "${game.engine.label}  •  $how  •  $last"
+
+        executor.execute {
+            val bmp = CoverFinder.load(this, game, 720)
+            runOnUiThread {
+                if (selectedGame?.id != game.id) return@runOnUiThread
+                if (bmp == null || bmp.width < 160) {
+                    backdropView.animate().alpha(0f).setDuration(300).start()
+                } else {
+                    backdropView.setImageBitmap(bmp)
+                    backdropView.animate().alpha(0.55f).setDuration(400).start()
+                }
+            }
+        }
+    }
+
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         (grid.layoutManager as? GridLayoutManager)?.spanCount = spanCount()
     }
 
     private fun spanCount(): Int {
-        val widthDp = resources.configuration.screenWidthDp
-        return (widthDp / 170).coerceIn(2, 6)
+        val widthDp = resources.configuration.screenWidthDp - 32
+        return (widthDp / 118).coerceIn(3, 9)
     }
 
     // ---------------- Pengaturan ----------------
@@ -418,11 +704,30 @@ class MainActivity : AppCompatActivity() {
 
     private fun refresh() {
         val games = GameLibrary.all(this)
-        adapter.submit(games)
-        emptyText.visibility = if (games.isEmpty()) View.VISIBLE else View.GONE
+        val recent = games.sortedByDescending { it.lastPlayed }.take(12)
+        recentAdapter.submit(recent)
+        allAdapter.submit(games.sortedBy { it.name.lowercase() })
+        adapter.submit(games.filter { matchesFilter(it) }.sortedBy { it.name.lowercase() })
+
+        val empty = games.isEmpty()
+        (emptyText.tag as? View)?.visibility = if (empty) View.VISIBLE else View.GONE
+        homeContent.visibility = if (empty) View.GONE else View.VISIBLE
+
+        val keep = selectedGame?.let { sel -> games.firstOrNull { it.id == sel.id } }
+        selectGame(keep ?: recent.firstOrNull())
+    }
+
+    private fun matchesFilter(g: Game): Boolean = when (currentFilter) {
+        "rpgm" -> g.engine in setOf(Engine.RPGM_MV, Engine.RPGM_MZ, Engine.RPGM_2K, Engine.RPGM_XP, Engine.RPGM_VX, Engine.RPGM_VXACE)
+        "pc" -> g.engine in setOf(Engine.WINDOWS, Engine.UNITY, Engine.GODOT)
+        "html" -> g.engine == Engine.HTML
+        "renpy" -> g.engine == Engine.RENPY
+        "other" -> g.engine == Engine.UNKNOWN
+        else -> true
     }
 
     private fun openGame(game: Game) {
+        GameLibrary.touch(this, game.id)
         when {
             game.engine.isNative ->
                 startActivity(Intent(this, GameActivity::class.java).putExtra(GameActivity.EXTRA_ID, game.id))
